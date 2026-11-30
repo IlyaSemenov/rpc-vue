@@ -1,5 +1,15 @@
 # orpc-vue
 
+## 0.17.0
+
+### Minor Changes
+
+- 223268e: Test clients copy plain objects and arrays in procedure inputs by default, including nested reactive ones; `copyInput: false` turns this copying off.
+
+### Patch Changes
+
+- 223268e: Queries pass `File` and `Blob` inputs as is, so their contents stay readable in Node and `File.lastModified` is preserved.
+
 ## 0.16.0
 
 ### Minor Changes
