@@ -9,6 +9,7 @@
 ## Checks
 
 Install dependencies with `bun install` from the repository root.
+After changing dependencies, run `bun dedupe`: CI fails when `bun.lock` has duplicate versions.
 Run the complete workspace checks in this order:
 
 ```sh
