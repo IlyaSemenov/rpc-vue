@@ -2,7 +2,7 @@ import { describe, expect, mock, spyOn, test } from "bun:test"
 
 import { type Client, createORPCClient, ORPCError, type PromiseWithError } from "@orpc/client"
 
-import { catchORPCError, onDefinedError } from "./error"
+import { catchORPCError, onDefinedError, toORPCResult } from "./error"
 
 type DeclaredError =
   | ORPCError<"CONFLICT", { field: string }>
@@ -99,6 +99,44 @@ describe("catchORPCError", () => {
         throw error
       }),
     ).rejects.toBe(error)
+  })
+})
+
+describe("toORPCResult", () => {
+  test("resolves a successful result as data", async () => {
+    const value = { id: 1 }
+
+    expect(await toORPCResult(result(value), ["NOT_FOUND"])).toEqual({
+      data: value,
+      error: undefined,
+    })
+  })
+
+  test("resolves a listed declared error as error", async () => {
+    const error = definedError("CONFLICT", { field: "title" })
+
+    expect(await toORPCResult(failure(error), ["NOT_FOUND", "CONFLICT"])).toEqual({
+      data: undefined,
+      error,
+    })
+  })
+
+  test("rethrows a declared error whose code is not listed", async () => {
+    const error = definedError("NOT_FOUND", { id: 1 })
+
+    await expect(toORPCResult(failure(error), ["CONFLICT"])).rejects.toBe(error)
+  })
+
+  test("rethrows an ORPCError with a listed code when it is not declared", async () => {
+    const error = new ORPCError("NOT_FOUND", { message: "Missing" })
+
+    await expect(toORPCResult(failure(error), ["NOT_FOUND"])).rejects.toBe(error)
+  })
+
+  test("rethrows an undeclared error", async () => {
+    const error = new Error("Database unavailable")
+
+    await expect(toORPCResult(failure(error), ["NOT_FOUND"])).rejects.toBe(error)
   })
 })
 

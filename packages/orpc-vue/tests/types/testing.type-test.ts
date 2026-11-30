@@ -74,7 +74,7 @@ const { client, procedures } = createTestORPCClient<AppClient>({
   ],
   onUnexpectedError(error, context) {
     error satisfies unknown
-    context.source satisfies "call" | "callCatching" | "query" | "mutation"
+    context.source satisfies "call" | "callCatching" | "callResult" | "query" | "mutation"
     context.path satisfies readonly string[]
     context.input satisfies unknown
     // @ts-expect-error A global hook cannot assume any procedure's input type.

@@ -89,6 +89,24 @@ describe("createTestORPCClient()", () => {
     expect(update.mock.calls).toEqual([[{ id: 1, title: "Duplicate" }]])
   })
 
+  test("creates a declared error returned by callResult", async () => {
+    const { client, procedures } = setup()
+    procedures.blog.posts.update.handle((_input, { errors }) => {
+      throw errors.CONFLICT({ message: "Already exists", data: { field: "title" } })
+    })
+
+    const result = await client.blog.posts.update.callResult({ id: 1, title: "Duplicate" }, [
+      "CONFLICT",
+    ])
+
+    expect(result.data).toBeUndefined()
+    expect(result.error).toMatchObject({
+      code: "CONFLICT",
+      message: "Already exists",
+      data: { field: "title" },
+    })
+  })
+
   test("runs client interceptors before declared error handlers", async () => {
     const errors: unknown[] = []
     const { client, procedures } = createTestORPCClient<AppClient>({

@@ -8,7 +8,7 @@ import { hashKey, type QueryKey } from "@tanstack/vue-query"
 import type { ORPCUnexpectedErrorContext, ORPCVueQueryClient, ORPCVueQueryOptions } from "../types"
 
 import { decorateClient } from "./decorate"
-import { catchDefinedErrors, isDefinedORPCError } from "./error"
+import { catchDefinedErrors, isDefinedORPCError, toDefinedErrorResult } from "./error"
 import { createUnexpectedErrorReporter } from "./unexpected-error"
 import { createProcedureOptions } from "./utils"
 
@@ -54,15 +54,15 @@ export function createORPCVueQuery<TClient extends AnyNestedClient>(
       key: () => QueryKey
     }
     const { queryOptions, mutationOptions } = createProcedureOptions(target)
+    /** Call the procedure, apply `handle` to its promise and report what still rejects. */
     async function call(
       input: unknown,
       callOptions: unknown,
-      source: Extract<ORPCUnexpectedErrorContext["source"], "call" | "callCatching">,
-      handlers?: Record<string, unknown>,
+      source: Extract<ORPCUnexpectedErrorContext["source"], "call" | "callCatching" | "callResult">,
+      handle: (promise: Promise<unknown>) => Promise<unknown> = promise => promise,
     ) {
       try {
-        const promise = procedure.call(input, callOptions)
-        return await (handlers === undefined ? promise : catchDefinedErrors(promise, handlers))
+        return await handle(procedure.call(input, callOptions))
       } catch (error) {
         reporter?.report(
           error,
@@ -95,7 +95,9 @@ export function createORPCVueQuery<TClient extends AnyNestedClient>(
           observedQueryClient(),
         ),
       callCatching: (input: unknown, handlers: Record<string, unknown>, callOptions: unknown) =>
-        call(input, callOptions, "callCatching", handlers),
+        call(input, callOptions, "callCatching", promise => catchDefinedErrors(promise, handlers)),
+      callResult: (input: unknown, codes: readonly string[], callOptions: unknown) =>
+        call(input, callOptions, "callResult", promise => toDefinedErrorResult(promise, codes)),
       invalidate: () => getQueryClient().invalidateQueries({ queryKey: procedure.key() }),
     }
   }

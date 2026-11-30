@@ -8,7 +8,13 @@ import {
 import { RPCLink } from "@orpc/client/fetch"
 import { createRouterClient, os, type RouterClient } from "@orpc/server"
 import { QueryClient, skipToken } from "@tanstack/vue-query"
-import { catchORPCError, createORPCVueContext, createORPCVueQuery, onDefinedError } from "orpc-vue"
+import {
+  catchORPCError,
+  createORPCVueContext,
+  createORPCVueQuery,
+  onDefinedError,
+  toORPCResult,
+} from "orpc-vue"
 import { expectTypeOf } from "vitest"
 import { createSSRApp, reactive, ref } from "vue"
 import * as z from "zod"
@@ -242,6 +248,118 @@ async function callCatchingInference() {
   orpc.update.useQuery({ id: 1 }, { catching: { FORBIDDEN: null } })
   // @ts-expect-error Procedures without declared errors do not accept catching.
   orpc.ping.useQuery(undefined, { catching: {} })
+}
+
+/** Verify callResult and toORPCResult narrow results by `error` regardless of the output type. */
+async function callResultInference(
+  raw: RouterClient<typeof router> & {
+    remove: Client<Record<never, never>, { id: number }, void, ORPCError<"NOT_FOUND", unknown>>
+    rename: Client<
+      Record<never, never>,
+      { title: string },
+      string | null,
+      ORPCError<"CONFLICT", { field: string }> | Error
+    >
+  },
+) {
+  const orpc = createORPCVueQuery(raw)
+
+  const result = await orpc.update.callResult({ id: 1 }, ["CONFLICT", "NOT_FOUND"])
+  if (result.error) {
+    result.data satisfies undefined
+    switch (result.error.code) {
+      case "CONFLICT":
+        result.error.data.field satisfies string
+        break
+      case "NOT_FOUND":
+        // @ts-expect-error The error is narrowed to the NOT_FOUND branch, which has no field.
+        void result.error.data.field
+        break
+      default:
+        result.error satisfies never
+    }
+    return
+  }
+  result.data satisfies { id: number; title: string }
+  expectTypeOf(result.error).toEqualTypeOf<undefined>()
+
+  const switched = await orpc.update.callResult({ id: 1 }, ["CONFLICT", "NOT_FOUND"])
+  switch (switched.error?.code) {
+    case "CONFLICT":
+      switched.error.data.field satisfies string
+      break
+    case "NOT_FOUND":
+      switched.error.code satisfies "NOT_FOUND"
+      break
+    case undefined:
+      // @ts-expect-error A code switch narrows only the error; check `error` to narrow data.
+      switched.data satisfies { id: number; title: string }
+  }
+
+  const listed = await orpc.update.callResult({ id: 1 }, ["NOT_FOUND"])
+  expectTypeOf(listed.error).toEqualTypeOf<ORPCError<"NOT_FOUND", unknown> | undefined>()
+
+  const removed = await orpc.remove.callResult({ id: 1 }, ["NOT_FOUND"])
+  if (removed.error) {
+    removed.error.code satisfies "NOT_FOUND"
+  } else {
+    expectTypeOf(removed.data).toEqualTypeOf<void>()
+  }
+
+  const { data: title, error } = await orpc.rename.callResult({ title: "Draft" }, ["CONFLICT"], {
+    signal: new AbortController().signal,
+  })
+  if (error) {
+    error.data.field satisfies string
+    title satisfies undefined
+    return
+  }
+  expectTypeOf(title).toEqualTypeOf<string | null>()
+
+  const errorMap: Record<string, {}> = { CONFLICT: {}, NOT_FOUND: {} }
+  const mappedRaw = createRouterClient({ save: os.errors(errorMap).handler(() => "saved") })
+  const wide = await createORPCVueQuery(mappedRaw).save.callResult(undefined, ["CONFLICT"])
+  // @ts-expect-error An error branch with a code wider than the listed codes is kept.
+  wide.data.toUpperCase()
+  if (wide.error) wide.error.code satisfies "CONFLICT"
+  else wide.data.toUpperCase()
+  const plainWide = await toORPCResult(mappedRaw.save(), ["CONFLICT"])
+  // @ts-expect-error toORPCResult also keeps an error branch with a wider code.
+  plainWide.data.toUpperCase()
+  if (plainWide.error) plainWide.error.code satisfies "CONFLICT"
+
+  const codes = ["CONFLICT"] as const
+  await orpc.update.callResult({ id: 1 }, codes)
+  const dynamicCodes: ("CONFLICT" | "NOT_FOUND")[] = []
+  const dynamic = await orpc.update.callResult({ id: 1 }, dynamicCodes)
+  if (dynamic.error) dynamic.error.code satisfies "CONFLICT" | "NOT_FOUND"
+  const none = await orpc.update.callResult({ id: 1 }, [])
+  expectTypeOf(none.error).toEqualTypeOf<undefined>()
+  expectTypeOf(none.data).toEqualTypeOf<{ id: number; title: string }>()
+  // @ts-expect-error Codes are limited to declared errors.
+  orpc.update.callResult({ id: 1 }, ["FORBIDDEN"])
+  // @ts-expect-error Codes are limited to declared errors even next to declared ones.
+  orpc.update.callResult({ id: 1 }, ["NOT_FOUND", "FORBIDDEN"])
+  // @ts-expect-error Codes are required.
+  orpc.update.callResult({ id: 1 })
+  // @ts-expect-error Codes must be literal declared codes.
+  orpc.update.callResult({ id: 1 }, ["NOT_FOUND"] as string[])
+  // @ts-expect-error Procedures without declared errors do not expose callResult.
+  orpc.ping.callResult(undefined, [])
+
+  const plainResult = await toORPCResult(raw.update({ id: 1 }), ["CONFLICT"])
+  if (plainResult.error) {
+    plainResult.error.code satisfies "CONFLICT"
+    plainResult.error.data.field satisfies string
+  } else {
+    plainResult.data satisfies { id: number; title: string }
+  }
+  // @ts-expect-error Codes are limited to the procedure's declared error codes.
+  toORPCResult(raw.update({ id: 1 }), ["FORBIDDEN"])
+  const plainNone = await toORPCResult(raw.update({ id: 1 }), [])
+  expectTypeOf(plainNone.data).toEqualTypeOf<{ id: number; title: string }>()
+  // @ts-expect-error A plain Promise has no phantom procedure error type.
+  toORPCResult(Promise.resolve({ id: 1 }), ["NOT_FOUND"])
 }
 
 // Reuse the same leaves at different depths so recursion cannot silently stop after one level.
@@ -491,6 +609,9 @@ function contextInference(raw: {
   // @ts-expect-error Required client context also applies to callCatching.
   orpc.get.callCatching(undefined, {})
   orpc.get.callCatching(undefined, {}, { context: { token: "token" } })
+  // @ts-expect-error Required client context also applies to callResult.
+  orpc.get.callResult(undefined, ["UNAUTHORIZED"])
+  orpc.get.callResult(undefined, ["UNAUTHORIZED"], { context: { token: "token" } })
 
   const query = orpc.blog.posts.get.useQuery(
     { id: 1 },
@@ -555,3 +676,4 @@ void vueContextInference
 void definedErrorInference
 void onDefinedErrorInference
 void callCatchingInference
+void callResultInference

@@ -83,6 +83,44 @@ export function isDefinedORPCError(error: unknown): error is AnyORPCError {
   return isDefinedError(error as AnyORPCError | Error)
 }
 
+/**
+ * The declared error branches of the client error union `TError` that can have one of the codes `Code`,
+ * with `code` narrowed to the listed codes.
+ * Branches are matched by overlapping codes rather than `Extract`, which would drop a branch whose `code`
+ * is wider than the listed codes, such as `string` from an error map typed as `Record<string, ...>`.
+ */
+type ResultError<TError, Code> = TError extends AnyORPCError
+  ? [TError["code"] & Code] extends [never]
+    ? never
+    : [TError["code"]] extends [Code]
+      ? TError
+      : TError & { code: TError["code"] & Code }
+  : never
+
+/**
+ * The result of `.callResult()` or `toORPCResult()`: either the procedure output or a declared error.
+ * Check `error` to tell the branches apart; `data` is `undefined` in the error branch.
+ */
+export type ORPCResult<TOutput, TError> =
+  | { data: TOutput; error: undefined }
+  // Without listed codes nothing resolves as an error, so data is never undefined in place of the output.
+  | ([TError] extends [never] ? never : { data: undefined; error: TError })
+
+/** The `callResult()` method of a finite procedure in a decorated client. */
+export interface CallResult<TClientContext extends ClientContext, TInput, TOutput, TError> {
+  /**
+   * Call the procedure and resolve the listed declared errors as a result like `toORPCResult()`.
+   * Pass `undefined` as input for procedures without input.
+   */
+  callResult<Code extends DefinedErrorCode<TError>>(
+    input: TInput,
+    codes: readonly Code[],
+    ...rest: object extends TClientContext
+      ? [options?: FriendlyClientOptions<TClientContext>]
+      : [options: FriendlyClientOptions<TClientContext>]
+  ): Promise<ORPCResult<TOutput, ResultError<TError, Code>>>
+}
+
 /** The `callCatching()` method of a finite procedure in a decorated client. */
 export interface CallCatching<TClientContext extends ClientContext, TInput, TOutput, TError> {
   /**
@@ -147,6 +185,53 @@ export function catchDefinedErrors(
   })
 }
 
+/**
+ * Convert a procedure call into a result holding its output or one of the listed errors declared by the procedure, and rethrow every other rejection.
+ * The promise must come directly from a typed client call so its declared error union is preserved.
+ * The result's `error` is narrowed to the listed codes, and `switch (result.error?.code)` narrows it and its `data` per code.
+ *
+ * @param promise - The `PromiseWithError` returned by an oRPC client procedure.
+ * @param codes - Declared error codes to resolve as the result's `error` instead of rejecting.
+ * @returns `{ data, error: undefined }` on success or `{ data: undefined, error }` for a listed declared error.
+ */
+export function toORPCResult<
+  TPromise extends Promise<unknown>,
+  // Without const, the constraint that depends on TPromise widens Code to every declared code.
+  const Code extends DefinedErrorCode<ErrorOf<NoInfer<TPromise>>>,
+>(
+  promise: TPromise,
+  // A plain Promise has no declared codes, so every code is rejected without a conditional type,
+  // which would prevent inferring Code.
+  codes: readonly Code[],
+): Promise<ORPCResult<Awaited<TPromise>, ResultError<ErrorOf<TPromise>, Code>>>
+
+export function toORPCResult(
+  promise: Promise<unknown>,
+  codes: readonly string[],
+): Promise<ORPCResult<unknown, AnyORPCError>> {
+  return toDefinedErrorResult(promise, codes)
+}
+
+/**
+ * Untyped runtime of `toORPCResult()` for callers that enforce code types themselves.
+ *
+ * @param promise - A procedure call result.
+ * @param codes - Declared error codes to resolve as the result's `error`.
+ * @returns The output or listed declared error as a result.
+ */
+export function toDefinedErrorResult(
+  promise: Promise<unknown>,
+  codes: readonly string[],
+): Promise<ORPCResult<unknown, AnyORPCError>> {
+  return promise.then(
+    data => ({ data, error: undefined }),
+    (error: unknown) => {
+      if (!isDefinedORPCError(error) || !codes.includes(error.code)) throw error
+      return { data: undefined, error }
+    },
+  )
+}
+
 // Distribute over the union so each extra code gets its own error branch for handler narrowing.
 type ExtraDefinedError<TCode extends string> = TCode extends string
   ? ORPCError<TCode, unknown>
@@ -168,7 +253,7 @@ type DefinedErrorListeners<TError> = [DefinedErrorCode<TError>] extends [never]
  * Create a client interceptor that calls the matching handler when a procedure rejects with a declared error.
  * Use it for an application-wide policy, such as redirecting to the login page after a session expires.
  *
- * The call still rejects with the original error after the awaited handler completes, so `.callCatching()` and `catching` handlers at the call site run afterwards.
+ * After the awaited handler completes, the interceptor rethrows the original error, so `.callResult()`, `.callCatching()` and query `catching` at the call site still process it.
  * The interceptor runs for each call attempt, including query retries.
  * A failing handler is logged with `console.error` and does not replace the call's error.
  *

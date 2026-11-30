@@ -2,7 +2,7 @@ import { type ORPCClientOptions, RPCJsonSerializer } from "@orpc/client"
 import { RPCLink } from "@orpc/client/fetch"
 import type { RouterClient } from "@orpc/server"
 import { type QueryClient, skipToken } from "@tanstack/vue-query"
-import { catchORPCError, createORPCVueContext, onDefinedError } from "orpc-vue"
+import { catchORPCError, createORPCVueContext, onDefinedError, toORPCResult } from "orpc-vue"
 import { defineNuxtPlugin } from "orpc-vue/nuxt"
 import { reactive, ref } from "vue"
 
@@ -183,6 +183,27 @@ export async function checkNestedClientTypes() {
     // @ts-expect-error Direct calls retain their declared error codes after declaration emission.
     FORBIDDEN: undefined,
   })
+  const result = await injected.blog.posts.update.callResult({ id: 1, title: "updated" }, [
+    "CONFLICT",
+    "NOT_FOUND",
+  ])
+  switch (result.error?.code) {
+    case "CONFLICT":
+      result.error.data.field satisfies string
+      break
+    case "NOT_FOUND":
+      result.error.code satisfies "NOT_FOUND"
+  }
+  if (!result.error) result.data.details.title satisfies string
+  // @ts-expect-error callResult retains declared error codes after declaration emission.
+  injected.blog.posts.update.callResult({ id: 1, title: "updated" }, ["FORBIDDEN"])
+  const plainResult = await toORPCResult(
+    injected.blog.posts.update.call({ id: 1, title: "updated" }),
+    ["CONFLICT"],
+  )
+  if (plainResult.error) plainResult.error.data.field satisfies string
+  // @ts-expect-error Direct calls retain their declared error codes for toORPCResult.
+  toORPCResult(injected.blog.posts.update.call({ id: 1, title: "updated" }), ["FORBIDDEN"])
   const caught = await injected.blog.posts.update.callCatching(
     { id: 1, title: "updated" },
     { NOT_FOUND: null },
@@ -255,6 +276,8 @@ export async function checkNestedClientTypes() {
   )
   // @ts-expect-error Procedures without declared errors do not expose callCatching.
   injected.blog.posts.ping.callCatching(undefined, {})
+  // @ts-expect-error Procedures without declared errors do not expose callResult.
+  injected.blog.posts.ping.callResult(undefined, [])
   // @ts-expect-error Procedures without declared errors do not accept query catching.
   injected.blog.posts.ping.useQuery(undefined, { catching: {} })
 

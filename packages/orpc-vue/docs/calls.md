@@ -6,7 +6,8 @@ Use `.call()` when you just need a procedure's response, without query state or 
 const post = await orpc.blog.posts.get.call({ id: 1 })
 ```
 
-To handle the errors that a procedure declares, see [Errors](./errors).
+To branch on the errors that a procedure declares, use `.callResult()`; to map them to values, use `.callCatching()`.
+See [Declared errors](./errors#declared-errors).
 
 ## oRPC utilities
 
@@ -19,5 +20,5 @@ The client also exposes oRPC's TanStack Query utilities:
 - `.infiniteOptions()` builds options for Vue Query's `useInfiniteQuery` for pagination.
 
 Subscription composables are not available yet.
-Procedures that return streams keep the oRPC utilities but do not get this package's `useQuery` or `useMutation` methods.
+Procedures that return streams keep the oRPC utilities but do not get this package's `useQuery`, `useMutation`, `callResult` or `callCatching` methods.
 The module does not automatically transfer streamed query results from server to browser.

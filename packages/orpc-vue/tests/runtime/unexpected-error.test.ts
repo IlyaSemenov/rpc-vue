@@ -47,14 +47,17 @@ function setup(onUnexpectedError = mock<ORPCUnexpectedErrorHandler>(() => {})) {
   return { client, raw, scope, queryClient, error, transport, onUnexpectedError }
 }
 
-test.each(["call", "callCatching"] as const)(
+test.each(["call", "callCatching", "callResult"] as const)(
   "reports %s and preserves the rejection",
   async source => {
     const { client, error, onUnexpectedError } = setup()
     const input = { id: 1 }
-    const promise =
-      source === "call" ? client.posts.get.call(input) : client.posts.get.callCatching(input, {})
-    await expect(promise).rejects.toBe(error)
+    const calls = {
+      call: () => client.posts.get.call(input),
+      callCatching: () => client.posts.get.callCatching(input, {}),
+      callResult: () => client.posts.get.callResult(input, ["NOT_FOUND"]),
+    }
+    await expect(calls[source]()).rejects.toBe(error)
     expect(onUnexpectedError.mock.calls).toEqual([
       [error, { source, path: ["posts", "get"], input }],
     ])
@@ -136,6 +139,10 @@ test("does not report declared errors, handled or not, through any API", async (
   await expect(client.posts.get.call(input)).rejects.toBe(error)
   await expect(client.posts.get.callCatching(input, {})).rejects.toBe(error)
   await expect(client.posts.get.callCatching(input, { NOT_FOUND: null })).resolves.toBeNull()
+  await expect(client.posts.get.callResult(input, ["NOT_FOUND"])).resolves.toEqual({
+    data: undefined,
+    error,
+  })
   await expect(scope.run(() => client.posts.get.useQuery(input))!).rejects.toBe(error)
   const handled = scope.run(() =>
     client.posts.get.useQuery(input, { catching: { NOT_FOUND: null } }),

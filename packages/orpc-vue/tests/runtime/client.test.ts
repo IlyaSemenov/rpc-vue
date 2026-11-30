@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, mock, test } from "bun:test"
 
-import { type Client, createORPCClient, ORPCError } from "@orpc/client"
-import { createRouterClient, os } from "@orpc/server"
+import { type Client, createORPCClient, type ORPCClientOptions, ORPCError } from "@orpc/client"
+import { createRouterClient, os, type RouterClient } from "@orpc/server"
 import { createTanstackQueryUtils } from "@orpc/tanstack-query"
 import { QueryClient } from "@tanstack/vue-query"
-import { createORPCVueQuery } from "orpc-vue"
+import { createORPCVueQuery, onDefinedError } from "orpc-vue"
 import { type EffectScope, effectScope, ref } from "vue"
 import * as z from "zod"
 
@@ -218,6 +218,84 @@ describe("query and mutation client", () => {
     expect(signal?.aborted).toBe(false)
     otherScope.stop()
     expect(signal?.aborted).toBe(true)
+  })
+})
+
+describe("callResult", () => {
+  const router = {
+    rename: os
+      .errors({ CONFLICT: { data: z.object({ field: z.string() }) }, NOT_FOUND: {} })
+      .input(z.object({ title: z.string() }))
+      .handler(({ input, errors }) => {
+        if (input.title === "taken") throw errors.CONFLICT({ data: { field: "title" } })
+        if (input.title === "missing") throw errors.NOT_FOUND()
+        if (input.title === "broken") throw new Error("Unexpected")
+        return input.title
+      }),
+    remove: os.errors({ NOT_FOUND: {} }).handler(() => {}),
+  }
+  type RouterClientType = RouterClient<typeof router>
+
+  /** Serve the router through a client link so client interceptors see its declared errors. */
+  function setupResult(interceptors: ORPCClientOptions<RouterClientType>["interceptors"] = []) {
+    const { queryClient } = setup()
+    const raw = createRouterClient(router) as unknown as Record<
+      string,
+      (input: unknown) => Promise<unknown>
+    >
+    const signals: (AbortSignal | undefined)[] = []
+    const client = createORPCClient<RouterClientType>(
+      {
+        call: (path, input, options) => {
+          signals.push(options.signal)
+          return raw[path.join(".")]!(input)
+        },
+      },
+      { interceptors },
+    )
+    return { orpc: createORPCVueQuery(client, { queryClient }), signals }
+  }
+
+  test("resolves outputs, including void and string outputs, as data", async () => {
+    const { orpc } = setupResult()
+    expect(await orpc.rename.callResult({ title: "Draft" }, ["CONFLICT"])).toEqual({
+      data: "Draft",
+      error: undefined,
+    })
+    expect(await orpc.remove.callResult(undefined, ["NOT_FOUND"])).toEqual({
+      data: undefined,
+      error: undefined,
+    })
+  })
+
+  test("resolves a listed declared error as error with its code and data", async () => {
+    const { orpc } = setupResult()
+    const result = await orpc.rename.callResult({ title: "taken" }, ["CONFLICT", "NOT_FOUND"])
+    expect(result.data).toBeUndefined()
+    expect(result.error).toBeInstanceOf(ORPCError)
+    expect(result.error).toMatchObject({ code: "CONFLICT", data: { field: "title" } })
+  })
+
+  test("rethrows an unlisted declared error after an onDefinedError interceptor handles it", async () => {
+    const onNotFound = mock()
+    const { orpc } = setupResult([onDefinedError<RouterClientType>({ NOT_FOUND: onNotFound })])
+    const call = orpc.rename.callResult({ title: "missing" }, ["CONFLICT"])
+    await expect(call).rejects.toMatchObject({ code: "NOT_FOUND", defined: true })
+    expect(onNotFound).toHaveBeenCalledTimes(1)
+  })
+
+  test("rethrows undeclared errors", async () => {
+    const { orpc } = setupResult()
+    await expect(
+      orpc.rename.callResult({ title: "broken" }, ["CONFLICT", "NOT_FOUND"]),
+    ).rejects.toThrow("Unexpected")
+  })
+
+  test("forwards call options", async () => {
+    const { orpc, signals } = setupResult()
+    const { signal } = new AbortController()
+    await orpc.rename.callResult({ title: "Draft" }, ["CONFLICT"], { signal })
+    expect(signals).toEqual([signal])
   })
 })
 

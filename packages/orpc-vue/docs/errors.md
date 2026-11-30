@@ -2,31 +2,61 @@
 
 ## Declared errors
 
-Use `.callCatching()` to call a procedure and handle errors it declares with `.errors()`, with their code and data types:
+Procedures declare errors with `.errors()`, and the client knows their codes and data types:
+
+- When the caller has to branch on failure, such as a form that stops after a validation error, use `.callResult()`.
+- When a declared error maps to a value with the same meaning as the output, such as `NOT_FOUND` to `null`, use `.callCatching()`.
+
+Procedures without declared errors expose neither method nor the `catching` query option.
+Pass call options such as `context` or `signal` as the third argument of either method.
+Pass `undefined` as input for procedures without input.
+
+### Branching on failure
+
+`.callResult()` takes the declared error codes the caller handles and resolves to `{ data, error }`:
 
 ```ts
-const post = await orpc.blog.posts.update.callCatching(input, {
-  CONFLICT: error => {
-    message.value = error.message
-    conflictingField.value = error.data.field
-  },
-  NOT_FOUND: () => navigateTo("/posts"),
-})
+const { data: project, error } = await orpc.projects.create.callResult(fields, ["CONFLICT"])
+if (error) {
+  errorMessage.value = error.message
+  return
+}
+await navigateTo(`/projects/${project.id}`)
 ```
 
-The successful output, matching handler's awaited result, or matching non-function value becomes the call result.
-Undeclared errors and declared codes without a handler are rethrown unchanged.
+- On success, `data` is the output and `error` is `undefined`.
+- For a listed declared error, `error` is the error and `data` is `undefined`.
+- Declared errors with codes that are not listed and undeclared errors are rethrown unchanged.
 
-When one declared error simply means there is no result, map it to `undefined` or `null` directly:
+Check `error` rather than `data` to tell the branches apart, because the output itself may be `undefined`, `null` or falsy.
+
+With several codes, a `switch` on `error?.code` narrows the error, including its `data`, to each code:
+
+```ts
+const result = await orpc.blog.posts.update.callResult(input, ["CONFLICT", "NOT_FOUND"])
+switch (result.error?.code) {
+  case "CONFLICT":
+    conflictingField.value = result.error.data.field
+    return
+  case "NOT_FOUND":
+    return navigateTo("/posts")
+}
+```
+
+The `switch` does not narrow `data`; check `if (result.error) return` before reading it.
+
+### Mapping errors to values
+
+`.callCatching()` takes a value or handler for each declared error code it handles and resolves to the output or the matching value:
 
 ```ts
 const post = await orpc.blog.posts.get.callCatching({ id }, { NOT_FOUND: null })
 // post is the procedure output or null.
 ```
 
-Pass call options such as `context` or `signal` as the third argument.
-Pass `undefined` as input for procedures without input.
-Procedures without declared errors expose neither `.callCatching()` nor the `catching` query option.
+A handler function receives the matching error, and its awaited result becomes the call result.
+Undeclared errors and declared codes without a handler are rethrown unchanged.
+The result itself does not show whether the procedure succeeded or a handler supplied the value.
 
 ### In queries
 
@@ -46,12 +76,12 @@ An awaited query rejects when a declared error has no matching `catching` handle
 
 ### Plain oRPC clients
 
-`.callCatching()` is built on `catchORPCError()`, which handles errors of a promise returned directly by any typed oRPC client call.
-Use `catchORPCError()` when calling a plain typed oRPC client:
+With a plain typed oRPC client, pass the promise returned by a procedure call directly to `toORPCResult()` or `catchORPCError()`:
 
 ```ts
-import { catchORPCError } from "orpc-vue"
+import { catchORPCError, toORPCResult } from "orpc-vue"
 
+const result = await toORPCResult(client.projects.create(fields), ["CONFLICT"])
 const post = await catchORPCError(client.blog.posts.get({ id }), { NOT_FOUND: null })
 ```
 
@@ -104,8 +134,8 @@ export default defineNuxtPlugin<Client>(nuxtApp => ({
 }))
 ```
 
-- The interceptor runs for every client attempt, before `.callCatching()` or `catching` handles a declared error.
-- The call waits for the handler and then rejects with the original error.
+- The interceptor runs for every client attempt, before `.callResult()`, `.callCatching()` or `catching` handles a declared error.
+- The interceptor waits for the handler and then rethrows the original error.
 - A handler that throws is logged with `console.error` and does not replace the call's error.
 
 Keep `onUnexpectedError` for a shared notification after retries of an undeclared error.
@@ -113,13 +143,13 @@ Keep `onUnexpectedError` for a shared notification after retries of an undeclare
 ## Unexpected browser errors
 
 Set `onUnexpectedError` in `createORPCVueQuery()` options or in the options returned by your `orpc-vue/nuxt` plugin to show a shared notification for undeclared errors.
-It receives the error and `{ source, path, input }`, where `source` is `"call"`, `"callCatching"`, `"query"` or `"mutation"`.
+It receives the error and `{ source, path, input }`, where `source` is `"call"`, `"callResult"`, `"callCatching"`, `"query"` or `"mutation"`.
 `input` may contain sensitive data such as passwords; do not log or send it.
 
 - The hook runs even when your code catches the error; calls still reject and query or mutation state keeps the error.
 - It runs in the browser once per failed call, mutation or query fetch, after retries, including initial awaited queries and refetches.
 - It does not run for declared errors, even without a matching handler, for cancellations, or during SSR.
-- It covers `.call()`, `.callCatching()`, `.useQuery()` and `.useMutation()`; upstream `queryOptions()`, `mutationOptions()` and direct calls of the raw oRPC client are not reported.
+- It covers `.call()`, `.callResult()`, `.callCatching()`, `.useQuery()` and `.useMutation()`; upstream `queryOptions()`, `mutationOptions()` and direct calls of the raw oRPC client are not reported.
 
 With [Nuxt UI's `useToast()`](https://ui.nuxt.com/docs/composables/use-toast), call it during plugin setup:
 

@@ -18,6 +18,7 @@ import type { MaybeRefOrGetter } from "vue"
 
 import type {
   CallCatching,
+  CallResult,
   DefinedErrorCode,
   HandledResult,
   QueryDefinedErrorHandlers,
@@ -33,7 +34,7 @@ export type {
 /** The operation whose unexpected browser error is being reported. */
 export interface ORPCUnexpectedErrorContext {
   /** The decorated client API that started the operation. */
-  readonly source: "call" | "callCatching" | "query" | "mutation"
+  readonly source: "call" | "callCatching" | "callResult" | "query" | "mutation"
   /** Procedure path segments, without the cache namespace prefix. */
   readonly path: readonly string[]
   /** Procedure input; it may contain sensitive application data. */
@@ -61,7 +62,7 @@ export interface ORPCVueQueryOptions extends ClientOptions {
 /**
  * An oRPC client decorated with Vue composables and the official TanStack Query utilities.
  * Router branches retain their names; finite procedures gain query and mutation composables.
- * Procedures with declared errors also gain `callCatching()` and typed query error mappings.
+ * Procedures with declared errors also gain `callResult()`, `callCatching()` and typed query error mappings.
  * Procedures whose output includes an async iterable retain only the upstream utilities.
  */
 export type ORPCVueQueryClient<TClient extends AnyNestedClient> = RouterUtils<TClient> & {
@@ -180,7 +181,8 @@ type QueryHooks<TClientContext extends ClientContext, TInput, TOutput, TError> =
       ContextRequired<TClientContext>
     >
   : CatchingQueryComposable<TClientContext, TInput, TOutput, TError> &
-      CallCatching<TClientContext, TInput, TOutput, TError>
+      CallCatching<TClientContext, TInput, TOutput, TError> &
+      CallResult<TClientContext, TInput, TOutput, TError>
 
 /** Carry each procedure's input, output, error and context types through the runtime decorator. */
 type ProcedureHooks<TClientContext extends ClientContext, TInput, TOutput, TError> = QueryHooks<
