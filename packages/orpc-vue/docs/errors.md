@@ -72,7 +72,7 @@ A handled result is cached as successful data.
 Queries with the same `catching` codes share a cache entry and must map them to the same results.
 `setQueryData()` with the original `.queryKey()` does not update queries that use `catching`.
 Declared errors are never retried, including codes omitted from `catching`; other errors follow the `retry` option.
-An awaited query rejects when a declared error has no matching `catching` handler.
+A declared error without a matching `catching` handler fails the query; see [Awaiting queries](./queries#awaiting-queries-and-server-rendering) for how `await` reports a failure.
 
 ### Plain oRPC clients
 
