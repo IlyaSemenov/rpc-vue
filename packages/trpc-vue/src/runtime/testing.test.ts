@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import { TRPCClientError } from "@trpc/client"
 import { initTRPC } from "@trpc/server"
+import { reactive } from "vue"
 import * as z from "zod"
 
 import { createTestTRPCClient } from "./testing"
@@ -35,6 +36,17 @@ describe("createTestTRPCClient()", () => {
     expect(typeof client.blog.posts.list.useQuery).toBe("function")
     expect(typeof client.blog.posts.update.useMutation).toBe("function")
     expect(typeof client.blog.posts.invalidate).toBe("function")
+  })
+
+  test("keeps the recorded reactive input unchanged after the call completes", async () => {
+    const { client, procedures } = setup()
+    const update = procedures.blog.posts.update.handle(input => ({ ...input }))
+    const fields = reactive({ id: 1, title: "Post" })
+
+    await client.blog.posts.update.mutate(fields)
+    fields.title = ""
+
+    expect(update.mock.calls).toEqual([[{ id: 1, title: "Post" }]])
   })
 
   test("reports the full path of an unregistered procedure", async () => {

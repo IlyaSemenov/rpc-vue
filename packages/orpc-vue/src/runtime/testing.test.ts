@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import { type Client, createORPCClient, onError, ORPCError, RPCJsonSerializer } from "@orpc/client"
 import { createTanstackQueryUtils } from "@orpc/tanstack-query"
-import { effectScope } from "vue"
+import { effectScope, reactive } from "vue"
 
 import { catchORPCError } from "./client/error"
 import { createTestORPCClient } from "./testing"
@@ -41,6 +41,17 @@ describe("createTestORPCClient()", () => {
     expect(typeof client.blog.posts.list.useQuery).toBe("function")
     expect(typeof client.blog.posts.update.useMutation).toBe("function")
     expect(typeof client.blog.posts.invalidate).toBe("function")
+  })
+
+  test("keeps the recorded reactive input unchanged after the call completes", async () => {
+    const { client, procedures } = setup()
+    const update = procedures.blog.posts.update.handle(input => ({ ...input }))
+    const fields = reactive({ id: 1, title: "Post" })
+
+    await client.blog.posts.update.call(fields)
+    fields.title = ""
+
+    expect(update.mock.calls).toEqual([[{ id: 1, title: "Post" }]])
   })
 
   test("reports the full path of an unregistered procedure", async () => {

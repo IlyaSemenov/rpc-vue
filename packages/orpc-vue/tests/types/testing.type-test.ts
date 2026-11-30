@@ -61,6 +61,9 @@ function createAppPolicy(
 
 createTestORPCClient<DeclaredClient>({ interceptors: createAppPolicy(() => {}) })
 
+createTestORPCClient<AppClient>({ copyInput: false })
+createTestORPCClient<AppClient>({ copyInput: input => input })
+
 const { client, procedures } = createTestORPCClient<AppClient>({
   interceptors: [
     async ({ input, next, path }) => {

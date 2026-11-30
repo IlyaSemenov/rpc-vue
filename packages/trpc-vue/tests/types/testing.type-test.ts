@@ -16,6 +16,9 @@ const router = t.router({
   }),
 })
 
+createTestTRPCClient<typeof router>({ copyInput: false })
+createTestTRPCClient<typeof router>({ copyInput: input => input })
+
 const { client, procedures } = createTestTRPCClient<typeof router>()
 
 procedures.admin.posts.get.handle(async input => {

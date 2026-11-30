@@ -6,13 +6,17 @@ import { cloneDeepWith } from "es-toolkit"
  * Values marked with Vue's `markRaw()` are kept by reference, together with everything inside
  * them, so that class instances with private fields or other state outside their own properties
  * stay usable.
+ * Blobs, including files, are kept by reference because they are immutable and a copy can lose
+ * their metadata or, in Node, become unreadable.
  *
  * @param input - A resolved query input; reading it through a reactive proxy tracks every copied
  *   property.
- * @returns A copy that shares only the `markRaw()` values with the input.
+ * @returns A copy that shares blobs and `markRaw()` values with the input.
  */
 export function cloneQueryInput<TInput>(input: TInput): TInput {
-  return cloneDeepWith(input, value => (isMarkedRaw(value) ? value : undefined))
+  return cloneDeepWith(input, value =>
+    isMarkedRaw(value) || value instanceof Blob ? value : undefined,
+  )
 }
 
 /** Check whether `markRaw()` excluded an object from Vue reactivity. */

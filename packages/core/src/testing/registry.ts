@@ -1,12 +1,17 @@
 import { QueryClient } from "@tanstack/vue-query"
 import { type Mock, vi } from "vitest"
 
+import { cloneQueryInput } from "../vue-query/input"
+
 type Handler = (input: unknown, options: unknown) => unknown
 
 /** Options for a test client that are independent of its protocol. */
 export interface TestClientOptions {
-  /** Copy each procedure input before the handler and its mock receive it. */
-  copyInput?: (input: unknown) => unknown
+  /**
+   * Copy each procedure input before the handler and its mock receive it, replacing the default
+   * copy; `false` turns copying off.
+   */
+  copyInput?: ((input: unknown) => unknown) | false
 }
 
 /** Options for one handler registration, typed by the procedure input. */
@@ -49,7 +54,9 @@ export function createTestRegistry(
       // Retries turn a failing procedure into a test timeout instead of a reported failure.
       defaultOptions: { queries: { retry: false } },
     }),
-    copyInput,
+    // Applications pass reactive state at any depth, and handlers and mock call assertions need its
+    // values as the call delivered them.
+    copyInput = cloneQueryInput,
     createHandlerOptions = () => undefined,
   }: TestRegistryOptions = {},
 ) {
@@ -98,8 +105,7 @@ export function createTestRegistry(
       if (!handler) {
         throw new Error(`No test handler is registered for ${protocol} procedure "${path}"`)
       }
-      // The mock records the value the handler receives, so later changes to the caller's input
-      // do not reach call assertions when a copy is configured.
+      // Copy before invoking the mock so its call history records the handler's input.
       return handler.mock(handler.copyInput ? handler.copyInput(input) : input)
     },
     /** Remove every registered handler and clear the cache. */

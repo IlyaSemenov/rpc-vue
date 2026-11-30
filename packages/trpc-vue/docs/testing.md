@@ -73,10 +73,13 @@ Handlers replace your server procedures, so middleware, transformers and your `e
 Return what your client receives: without a transformer, for example, a `Date` output arrives as a string.
 To test formatted error data, throw a `TRPCClientError` that carries it; to test server behavior, use your real router with `unstable_localLink`.
 
-`.useQuery()` passes the handler a [copy of its input](./queries#input-copies).
-Mutations and direct procedure calls pass the object itself, and the handler's mock keeps a reference to it.
-If your components change such an input after the call, for example by clearing a submitted form, pass `copyInput` to the test client, such as `copyInput: (input) => structuredClone(toRaw(input))`, and choose a copy that suits your data.
-`.handle(handler, { copyInput })` replaces that copy for one procedure, and `copyInput: false` turns that copying off.
+By default, the test client copies plain objects and arrays in each procedure input, including nested reactive ones, and the handler and its mock receive the same copy.
+If a component clears a submitted form after awaiting the call, the mock still records the values it sent.
+The copy follows the rules of [query input copies](./queries#input-copies): class instances keep their prototype but lose private fields, and values wrapped in `markRaw()` are passed by reference.
+
+To copy inputs differently, pass a `copyInput` function to the test client, or `copyInput: false` to turn this copying off.
+`.useQuery()` still passes the handler its own copy of the input.
+`.handle(handler, { copyInput })` replaces the client's choice for one procedure.
 
 ## Outside Vue components
 

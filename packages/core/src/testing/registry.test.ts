@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { QueryClient } from "@tanstack/vue-query"
-import { reactive, toRaw } from "vue"
+import { isProxy, reactive } from "vue"
 
 import { createTestRegistry } from "./registry"
 
@@ -20,7 +20,7 @@ type Procedures = {
 
 type Mock = { mock: { calls: unknown[][] } }
 
-function setup(queryClient?: QueryClient, copyInput?: (input: unknown) => unknown) {
+function setup(queryClient?: QueryClient, copyInput?: ((input: unknown) => unknown) | false) {
   const registry = createTestRegistry("RPC", {
     queryClient,
     copyInput,
@@ -88,23 +88,52 @@ describe("test registry", () => {
   })
 
   describe("copyInput", () => {
-    const copyInput = (input: unknown) => structuredClone(toRaw(input))
-
-    test("passes the handler and its mock one copy taken at call time", async () => {
-      const { procedures, call } = setup(undefined, copyInput)
+    test("passes the handler and its mock one deep copy of the delivered input", async () => {
+      const { procedures, call } = setup()
       let received: unknown
       const list = procedures.blog.posts.list.handle(input => (received = input)) as Mock
+      const fields = reactive({ title: "Post", tags: [reactive({ name: "vue" })] })
+      const input = { data: fields, items: [reactive({ id: 1 })] }
+
+      await call("blog.posts.list", input)
+      fields.title = ""
+      fields.tags[0]!.name = ""
+      input.items[0]!.id = 2
+
+      expect(list).toHaveBeenCalledWith({
+        data: { title: "Post", tags: [{ name: "vue" }] },
+        items: [{ id: 1 }],
+      })
+      expect(list.mock.calls[0]?.[0]).toBe(received)
+      const copy = received as typeof input
+      expect([copy.data, copy.data.tags, copy.data.tags[0], copy.items[0]].some(isProxy)).toBe(
+        false,
+      )
+    })
+
+    test("a client's copyInput replaces the default copy", async () => {
+      const { procedures, call } = setup(undefined, input => ({ copied: input }))
+      const list = procedures.blog.posts.list.handle(input => input) as Mock
       const fields = reactive({ title: "Post" })
 
       await call("blog.posts.list", fields)
-      fields.title = ""
 
-      expect(list).toHaveBeenCalledWith({ title: "Post" })
-      expect(list.mock.calls[0]?.[0]).toBe(received)
+      expect(list.mock.calls[0]?.[0]).toEqual({ copied: fields })
+      expect((list.mock.calls[0]?.[0] as { copied: unknown }).copied).toBe(fields)
+    })
+
+    test("a client's `copyInput: false` passes the input itself", async () => {
+      const { procedures, call } = setup(undefined, false)
+      const list = procedures.blog.posts.list.handle(input => input) as Mock
+      const fields = reactive({ title: "Post" })
+
+      await call("blog.posts.list", fields)
+
+      expect(list.mock.calls[0]?.[0]).toBe(fields)
     })
 
     test("a registration's copyInput replaces the client's", async () => {
-      const { procedures, call } = setup(undefined, copyInput)
+      const { procedures, call } = setup(undefined, input => ({ copied: input }))
       const list = procedures.blog.posts.list.handle(input => input, {
         copyInput: input => input,
       }) as Mock
@@ -117,8 +146,8 @@ describe("test registry", () => {
       expect(list.mock.calls[0]?.[0]).toBe(fields)
     })
 
-    test("a registration's false turns off the client's copyInput", async () => {
-      const { procedures, call } = setup(undefined, copyInput)
+    test("a registration's `copyInput: false` turns off the client's copyInput", async () => {
+      const { procedures, call } = setup(undefined, input => ({ copied: input }))
       const list = procedures.blog.posts.list.handle(input => input, {
         copyInput: false,
       }) as Mock

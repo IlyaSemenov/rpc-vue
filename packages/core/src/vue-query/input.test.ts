@@ -33,6 +33,14 @@ test("copies plain objects, arrays, built-ins and class instances", () => {
   expect(copy.filter).toBeInstanceOf(Filter)
 })
 
+test("keeps blobs and files by reference", () => {
+  const blob = new Blob(["content"])
+  const file = new File(["content"], "photo.jpg", { lastModified: 123 })
+  const copy = cloneQueryInput(reactive({ blob, file }))
+  expect(copy.blob).toBe(blob)
+  expect(copy.file).toBe(file)
+})
+
 test("keeps markRaw values by reference at the root and inside copied objects", () => {
   const secret = markRaw(new Secret("key"))
   const input = reactive({ page: { number: 1 }, secret })
