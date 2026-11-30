@@ -100,7 +100,8 @@ export async function checkConsumers(options: {
 export async function checkStartupError(app: string, env: NodeJS.ProcessEnv, message: string) {
   const { server, url } = await startServer(app, env, "development", "ignore")
   try {
-    const response = await waitForResponse(server, url, () => true, {
+    // The development server answers 503 until Nuxt has started and can report the setup error.
+    const response = await waitForResponse(server, url, response => response.status !== 503, {
       headers: { accept: "application/json" },
     })
     const body = await response.text()
