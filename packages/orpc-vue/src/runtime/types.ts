@@ -63,7 +63,7 @@ export interface ORPCVueQueryOptions extends ClientOptions {
  * An oRPC client decorated with Vue composables and the official TanStack Query utilities.
  * Router branches retain their names; finite procedures gain query and mutation composables.
  * Procedures with declared errors also gain `callResult()`, `callCatching()` and typed query error mappings.
- * Procedures whose output includes an async iterable retain only the upstream utilities.
+ * Procedures whose output includes an async iterable retain only the upstream utilities and `invalidate()`.
  */
 export type ORPCVueQueryClient<TClient extends AnyNestedClient> = RouterUtils<TClient> & {
   /** Invalidate all inputs of this procedure, or every query under this router branch. */
