@@ -1,5 +1,11 @@
 # orpc-vue
 
+## 0.18.0
+
+### Minor Changes
+
+- 8591dd1: Add `.callResult()` and `toORPCResult()`, which resolve to `{ data, error }` for the listed declared error codes and rethrow every other error; `ORPCUnexpectedErrorContext["source"]` includes `"callResult"`.
+
 ## 0.17.0
 
 ### Minor Changes
