@@ -123,7 +123,7 @@ const { data: posts } = trpc.blog.posts.list.useQuery(undefined, {
 // posts.value is always an array.
 ```
 
-The default appears while the query has no cached data, including while it is pending, disabled, skipped, or in an error state.
+The default appears while the query has neither cached data nor `placeholderData`, including while it is pending, disabled, skipped, or in an error state.
 The factory runs once for each `useQuery()` call.
 The returned value is never written to the cache and does not affect fetching.
 Unlike TanStack Query's `placeholderData`, it leaves the query status pending or error and does not set `isPlaceholderData`.
