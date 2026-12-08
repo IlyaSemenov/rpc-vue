@@ -34,6 +34,10 @@ import type { ResolveOptions } from "./types"
 /**
  * Query state is available synchronously; awaiting it waits for the initial active fetch.
  * Awaiting an inactive query returns its current state without waiting for it to become enabled.
+ *
+ * Awaiting does not remove `undefined` from `data.value`: an inactive query or one resolved with
+ * `rejectOnError: false` may have no data, and later input changes or cache resets can clear it.
+ * Pass `default` when the caller needs a value while the query has no data.
  */
 export type AwaitableQuery<TQueryState> = TQueryState & Promise<TQueryState>
 
@@ -52,6 +56,7 @@ export type QueryResult<
    * Assign a whole response to update the shared cache for the current input.
    * Nested edits require clone: true and remain local until a whole value is assigned.
    * Successful cache updates replace that local clone and discard its edits.
+   * Awaiting the query does not guarantee data; `default` provides a value while there is none.
    */
   data: WritableComputedRef<QueryDataValue<TOutput, TDefault, TClone>, TOutput>
   /** Invalidate this query's current input and refetch active observers. */
@@ -63,7 +68,11 @@ export type SelectedQueryResult<TSelected, TError, TDefault = undefined> = Omit<
   UseQueryReturnType<TSelected, TError>,
   "data"
 > & {
-  /** The selected value and its nested properties are readonly. */
+  /**
+   * The selected value and its nested properties are readonly.
+   * Awaiting the query does not guarantee data; `default` provides a value while the query has no data,
+   * but a successful `select` result is returned as is, even when it is `undefined`.
+   */
   data: ComputedRef<DeepReadonly<TSelected | TDefault>>
   /** Invalidate the underlying query for the current input and refetch active observers. */
   invalidate: () => Promise<void>
