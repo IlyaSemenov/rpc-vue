@@ -102,6 +102,15 @@ Queries used without `await` also expose failures through `error.value`.
 Errors from later refetches update that ref without changing the already settled initial await.
 TanStack's `throwOnError` option is not supported; use `rejectOnError`.
 
+Even after `await`, `data.value` can be `undefined`, for example:
+
+- when the await returned immediately because no fetch was running;
+- when `rejectOnError: false` resolved the await with an error;
+- after switching to an input with no cached response;
+- after the query is reset, for example with `queryClient.resetQueries()`.
+
+Pass a [`default`](#default-data) factory when the code needs a value while the query has no data, for example an empty array for a list.
+
 ## Default data
 
 Pass a `default` factory when the component needs a value before query data is available:
