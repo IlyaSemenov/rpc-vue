@@ -1,7 +1,8 @@
 import { invalidateQueries } from "@rpc-vue/core/vue-query/invalidate"
 import { useReactiveMutation } from "@rpc-vue/core/vue-query/mutation"
 import { useReactiveQuery } from "@rpc-vue/core/vue-query/query"
-import { captureQueryClient } from "@rpc-vue/core/vue-query/query-client"
+import { type CapturedQueryClient, captureQueryClient } from "@rpc-vue/core/vue-query/query-client"
+import type { QueryClientSource } from "@rpc-vue/core/vue-query/types"
 import { hashKey } from "@tanstack/vue-query"
 import { getUntypedClient, type TRPCClient } from "@trpc/client"
 import type { AnyTRPCRouter } from "@trpc/server"
@@ -24,10 +25,27 @@ export function createTRPCVueQuery<TRouter extends AnyTRPCRouter>(
   client: TRPCClient<TRouter>,
   options: TRPCVueQueryOptions = {},
 ): TRPCVueQueryClient<TRouter> {
+  return decorateTRPCClient(client, options, options.queryClient).client
+}
+
+/**
+ * Implement {@link createTRPCVueQuery} with a cache that may be resolved on first use, which the
+ * testing entrypoint needs for a cache installed after the test client is created.
+ *
+ * @param queryClient - The cache, a function called once on first use to return it, or undefined
+ *   for Vue injection.
+ * @returns The decorated client and its cache accessor, which registers the client's key hashing
+ *   on the cache it resolves.
+ */
+export function decorateTRPCClient<TRouter extends AnyTRPCRouter>(
+  client: TRPCClient<TRouter>,
+  options: Omit<TRPCVueQueryOptions, "queryClient">,
+  queryClient: QueryClientSource | undefined,
+): { client: TRPCVueQueryClient<TRouter>; getQueryClient: CapturedQueryClient } {
   const raw = getUntypedClient(client)
   // tRPC omits an empty prefix from keys; unprefixed keys keep the cache's global hashing.
   const getQueryClient = captureQueryClient(
-    options.queryClient,
+    queryClient,
     options.prefix ? [[options.prefix]] : undefined,
     hashKey,
   )
@@ -52,5 +70,8 @@ export function createTRPCVueQuery<TRouter extends AnyTRPCRouter>(
     }
   }
 
-  return decorateClient(client, createMethods) as TRPCVueQueryClient<TRouter>
+  return {
+    client: decorateClient(client, createMethods) as TRPCVueQueryClient<TRouter>,
+    getQueryClient,
+  }
 }

@@ -1,6 +1,7 @@
 import { mountSuspended } from "@nuxt/test-utils/runtime"
 import { expect, test, vi } from "vitest"
 
+import { useTrpcQueryClient } from "#imports"
 import AwaitedError from "~/components/awaited-error.vue"
 import PostList from "~/components/post-list.vue"
 
@@ -24,6 +25,19 @@ test("queries, mutates and invalidates through the test client", async () => {
 
   expect(update).toHaveBeenCalledWith({ id: 1, title: "Updated post" })
   expect(list).toHaveBeenCalledTimes(2)
+})
+
+test("reads and writes the application's QueryClient with its defaults", async () => {
+  const list = procedures.blog.posts.list.handle(() => [{ id: 1, title: "First post" }])
+  const component = await mountSuspended(PostList)
+  component.unmount()
+  await mountSuspended(PostList)
+
+  // The fixture's nuxt.config keeps results fresh, so the remount reads them from the cache.
+  expect(list).toHaveBeenCalledOnce()
+  expect(useTrpcQueryClient().getQueryData(client.blog.posts.list.queryKey())).toEqual([
+    { id: 1, title: "First post" },
+  ])
 })
 
 test("delivers an awaited query error to compiled script setup with its instance restored", async () => {

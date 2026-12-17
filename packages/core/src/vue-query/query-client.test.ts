@@ -52,3 +52,27 @@ test("captures an injected client for use after the plugin context has ended", (
   expect(injected()).toBe(queryClient)
   expect(preferred()).toBe(explicit)
 })
+
+test("calls a cache function on first use, not while capturing", () => {
+  const queryClient = new QueryClient()
+  const injected = new QueryClient()
+  const app = createSSRApp({ render: () => null })
+  app.use(VueQueryPlugin, { queryClient: injected })
+  let calls = 0
+  const getQueryClient = app.runWithContext(() =>
+    captureQueryClient(
+      () => {
+        calls++
+        return queryClient
+      },
+      undefined,
+      hashKey,
+    ),
+  )
+  expect(calls).toBe(0)
+  expect(getQueryClient.peek()).toBeUndefined()
+  expect(getQueryClient()).toBe(queryClient)
+  expect(getQueryClient.peek()).toBe(queryClient)
+  expect(getQueryClient()).toBe(queryClient)
+  expect(calls).toBe(1)
+})

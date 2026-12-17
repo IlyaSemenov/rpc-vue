@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test"
 
 import { type Client, createORPCClient, onError, ORPCError, RPCJsonSerializer } from "@orpc/client"
 import { createTanstackQueryUtils } from "@orpc/tanstack-query"
+import { createGloballyHashedQueryClient } from "@rpc-vue/core/test-utils/query-client"
+import { hashKey } from "@tanstack/vue-query"
 import { effectScope, reactive } from "vue"
 
 import { catchORPCError } from "./client/error"
@@ -195,5 +197,31 @@ describe("createTestORPCClient()", () => {
     expect(read.mock.calls[0]?.[0].price).toBeInstanceOf(Money)
     expect(queryClient.getQueryData(production.read.queryKey({ input: { price } }))).toBe(1)
     expect(queryClient.getQueryData(production.read.queryKey({ input: { price: "1.5" } }))).toBe(2)
+  })
+
+  test("registers prefixed key hashing on a cache passed as an instance when created", () => {
+    const queryClient = createGloballyHashedQueryClient()
+    const { client } = createTestORPCClient<AppClient>({ prefix: "blog", queryClient })
+    const key = client.blog.posts.list.queryKey()
+
+    queryClient.setQueryData(key, [])
+
+    expect(queryClient.getQueryCache().find({ queryKey: key })?.queryHash).toBe(hashKey(key))
+  })
+
+  test("registers prefixed key hashing before a test seeds a cache passed as a function", async () => {
+    const queryClient = createGloballyHashedQueryClient()
+    const testClient = createTestORPCClient<AppClient>({
+      prefix: "blog",
+      queryClient: () => queryClient,
+    })
+    const key = testClient.client.blog.posts.list.queryKey()
+
+    testClient.queryClient.setQueryData(key, [])
+    await testClient.client.blog.posts.invalidate()
+
+    expect(queryClient.getQueryCache().find({ queryKey: key })?.queryHash).toBe(hashKey(key))
+    expect(queryClient.getQueryData(key)).toEqual([])
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
   })
 })

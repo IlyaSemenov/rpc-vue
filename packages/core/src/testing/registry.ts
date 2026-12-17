@@ -2,11 +2,20 @@ import { QueryClient } from "@tanstack/vue-query"
 import { type Mock, vi } from "vitest"
 
 import { cloneQueryInput } from "../vue-query/input"
+import type { CapturedQueryClient } from "../vue-query/query-client"
+import type { QueryClientSource } from "../vue-query/types"
 
 type Handler = (input: unknown, options: unknown) => unknown
 
 /** Options for a test client that are independent of its protocol. */
 export interface TestClientOptions {
+  /**
+   * A cache to use instead of an owned one with query retries off by default, or a function that
+   * returns it.
+   * The client calls the function once, when it first needs the cache, so it can read a cache that
+   * an application installs after the test client is created.
+   */
+  queryClient?: QueryClientSource
   /**
    * Copy each procedure input before the handler and its mock receive it, replacing the default
    * copy; `false` turns copying off.
@@ -21,9 +30,7 @@ export interface TestHandleOptions<TInput> {
 }
 
 /** Options for {@link createTestRegistry}. */
-export interface TestRegistryOptions extends TestClientOptions {
-  /** A cache to use instead of an owned one that never retries. */
-  queryClient?: QueryClient
+export interface TestRegistryOptions extends Pick<TestClientOptions, "copyInput"> {
   /** Build the second handler argument for each registration. */
   createHandlerOptions?: () => unknown
 }
@@ -34,14 +41,28 @@ export interface TestClient<TClient, TProcedures> {
   client: TClient
   /** Register typed implementations and receive Vitest mocks for call assertions. */
   procedures: TProcedures
-  /** The cache the client reads and writes, to seed or inspect from a test. */
-  queryClient: QueryClient
-  /** Remove every registered procedure implementation and clear the query cache. */
+  /**
+   * The cache the client reads and writes, to seed or inspect from a test.
+   * Reading it resolves a `queryClient` function passed to the test client.
+   */
+  readonly queryClient: QueryClient
+  /**
+   * Remove every registered procedure implementation and clear the query cache.
+   * A cache from a `queryClient` function is cleared only once the client has used it.
+   */
   reset: () => void
 }
 
+/** Create the cache a test client owns without a `queryClient` option. */
+export function createTestQueryClient() {
+  return new QueryClient({
+    // Retries turn a failing procedure into a test timeout instead of a reported failure.
+    defaultOptions: { queries: { retry: false } },
+  })
+}
+
 /**
- * Create the handler registry and cache behind an adapter's test client.
+ * Create the handler registry behind an adapter's test client.
  * `procedures` is a router-shaped tree built lazily from property access, because the client has
  * no router at runtime; calling `.handle(handler)` on a path registers that procedure's handler.
  *
@@ -50,10 +71,6 @@ export interface TestClient<TClient, TProcedures> {
 export function createTestRegistry(
   protocol: string,
   {
-    queryClient = new QueryClient({
-      // Retries turn a failing procedure into a test timeout instead of a reported failure.
-      defaultOptions: { queries: { retry: false } },
-    }),
     // Applications pass reactive state at any depth, and handlers and mock call assertions need its
     // values as the call delivered them.
     copyInput = cloneQueryInput,
@@ -98,7 +115,6 @@ export function createTestRegistry(
 
   return {
     procedures: node([]),
-    queryClient,
     /** Run the handler registered for a dot-separated procedure path. */
     call(path: string, input: unknown) {
       const handler = handlers.get(path)
@@ -108,10 +124,38 @@ export function createTestRegistry(
       // Copy before invoking the mock so its call history records the handler's input.
       return handler.mock(handler.copyInput ? handler.copyInput(input) : input)
     },
-    /** Remove every registered handler and clear the cache. */
-    reset() {
+    /** Remove every registered handler. */
+    clear() {
       handlers.clear()
-      queryClient.clear()
+    },
+  }
+}
+
+/** The handler registry behind an adapter's test client. */
+type TestRegistry = ReturnType<typeof createTestRegistry>
+
+/**
+ * Combine a decorated client, its handler registry and its cache into a test client.
+ *
+ * @param getQueryClient - The decorated client's own cache accessor, so a test that reaches the
+ *   cache first still finds the client's key hashing registered on it.
+ */
+export function createTestClient<TClient, TProcedures>(
+  client: TClient,
+  registry: TestRegistry,
+  getQueryClient: CapturedQueryClient,
+): TestClient<TClient, TProcedures> {
+  return {
+    client,
+    procedures: registry.procedures as TProcedures,
+    get queryClient() {
+      return getQueryClient()
+    },
+    reset() {
+      registry.clear()
+      // Tests outside the Nuxt environment can share the setup file, so an application's cache that
+      // the client has not used yet is left alone rather than resolved without an application.
+      getQueryClient.peek()?.clear()
     },
   }
 }

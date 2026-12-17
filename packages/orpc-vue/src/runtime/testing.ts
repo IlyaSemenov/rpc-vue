@@ -8,6 +8,8 @@ import type {
 } from "@orpc/client"
 import { createORPCClient, createORPCErrorFromJson, ORPCError } from "@orpc/client"
 import {
+  createTestClient,
+  createTestQueryClient,
   createTestRegistry,
   type TestClient,
   type TestClientOptions,
@@ -15,7 +17,7 @@ import {
 } from "@rpc-vue/core/testing/registry"
 import type { Mock } from "vitest"
 
-import { createORPCVueQuery } from "./client/create"
+import { decorateORPCClient } from "./client/create"
 import type { ORPCVueQueryClient, ORPCVueQueryOptions } from "./types"
 
 type MaybePromise<TValue> = TValue | Promise<TValue>
@@ -91,7 +93,7 @@ export type TestORPCProcedures<TClient extends AnyNestedClient> =
  */
 export interface TestORPCClientOptions<TClient extends AnyNestedClient = AnyNestedClient>
   extends
-    ORPCVueQueryOptions,
+    Omit<ORPCVueQueryOptions, "queryClient">,
     TestClientOptions,
     Pick<ORPCClientOptions<TClient>, "interceptors"> {}
 
@@ -107,8 +109,9 @@ export type TestORPCClient<TClient extends AnyNestedClient> = TestClient<
  * The entrypoint has no Nuxt runtime dependency.
  * A shared setup file can therefore import it when Vitest hoists `mockNuxtImport()`.
  *
- * Without a `queryClient` the client owns one that never retries, so a failing procedure fails
- * the test instead of retrying until it times out.
+ * Without a `queryClient` the client owns one with query retries off by default, so a failing
+ * procedure fails the test instead of retrying until it times out.
+ * In Nuxt, pass `() => useOrpcQueryClient()` to test with the application's cache and its defaults.
  *
  * Its `serializer` builds cache keys as in production, but handlers receive the inputs and the client
  * receives the outputs without serialization.
@@ -120,9 +123,8 @@ export type TestORPCClient<TClient extends AnyNestedClient> = TestClient<
 export function createTestORPCClient<TClient extends AnyNestedClient>(
   options: TestORPCClientOptions<TClient> = {},
 ): TestORPCClient<TClient> {
-  const { copyInput, interceptors, ...clientOptions } = options
+  const { copyInput, interceptors, queryClient, ...clientOptions } = options
   const registry = createTestRegistry("oRPC", {
-    queryClient: clientOptions.queryClient,
     copyInput,
     createHandlerOptions: () => ({ errors: createErrorConstructors() }),
   })
@@ -131,15 +133,12 @@ export function createTestORPCClient<TClient extends AnyNestedClient>(
       return await registry.call(path.join("."), input)
     },
   }
-  return {
-    client: createORPCVueQuery(createORPCClient<TClient>(link, { interceptors }), {
-      ...clientOptions,
-      queryClient: registry.queryClient,
-    }),
-    procedures: registry.procedures as TestORPCProcedures<TClient>,
-    queryClient: registry.queryClient,
-    reset: registry.reset,
-  }
+  const { client, getQueryClient } = decorateORPCClient(
+    createORPCClient<TClient>(link, { interceptors }),
+    clientOptions,
+    queryClient ?? createTestQueryClient(),
+  )
+  return createTestClient(client, registry, getQueryClient)
 }
 
 /** Create lazy error constructors without requiring the procedure's runtime contract. */

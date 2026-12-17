@@ -3,7 +3,8 @@ import { createTanstackQueryUtils } from "@orpc/tanstack-query"
 import { invalidateQueries } from "@rpc-vue/core/vue-query/invalidate"
 import { useReactiveMutation } from "@rpc-vue/core/vue-query/mutation"
 import { useReactiveQuery } from "@rpc-vue/core/vue-query/query"
-import { captureQueryClient } from "@rpc-vue/core/vue-query/query-client"
+import { type CapturedQueryClient, captureQueryClient } from "@rpc-vue/core/vue-query/query-client"
+import type { QueryClientSource } from "@rpc-vue/core/vue-query/types"
 import { hashKey, type QueryKey } from "@tanstack/vue-query"
 
 import type { ORPCUnexpectedErrorContext, ORPCVueQueryClient, ORPCVueQueryOptions } from "../types"
@@ -26,6 +27,23 @@ export function createORPCVueQuery<TClient extends AnyNestedClient>(
   client: TClient,
   options: ORPCVueQueryOptions = {},
 ): ORPCVueQueryClient<TClient> {
+  return decorateORPCClient(client, options, options.queryClient).client
+}
+
+/**
+ * Implement {@link createORPCVueQuery} with a cache that may be resolved on first use, which the
+ * testing entrypoint needs for a cache installed after the test client is created.
+ *
+ * @param queryClient - The cache, a function called once on first use to return it, or undefined
+ *   for Vue injection.
+ * @returns The decorated client and its cache accessor, which registers the client's key hashing
+ *   on the cache it resolves.
+ */
+export function decorateORPCClient<TClient extends AnyNestedClient>(
+  client: TClient,
+  options: Omit<ORPCVueQueryOptions, "queryClient">,
+  queryClient: QueryClientSource | undefined,
+): { client: ORPCVueQueryClient<TClient>; getQueryClient: CapturedQueryClient } {
   const utils = createTanstackQueryUtils(client, {
     prefix: options.prefix,
     serializer: options.serializer,
@@ -36,7 +54,7 @@ export function createORPCVueQuery<TClient extends AnyNestedClient>(
   // oRPC serializes typed input values, including custom serializer types, into JSON keys,
   // so TanStack's JSON hashing distinguishes them.
   const getQueryClient = captureQueryClient(
-    options.queryClient,
+    queryClient,
     options.prefix === undefined ? undefined : utils.key(),
     hashKey,
   )
@@ -103,5 +121,8 @@ export function createORPCVueQuery<TClient extends AnyNestedClient>(
     }
   }
 
-  return decorateClient(utils, createMethods) as ORPCVueQueryClient<TClient>
+  return {
+    client: decorateClient(utils, createMethods) as ORPCVueQueryClient<TClient>,
+    getQueryClient,
+  }
 }

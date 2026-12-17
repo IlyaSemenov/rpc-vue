@@ -1,4 +1,6 @@
 import {
+  createTestClient,
+  createTestQueryClient,
   createTestRegistry,
   type TestClient,
   type TestClientOptions,
@@ -15,7 +17,7 @@ import type {
 import { observable } from "@trpc/server/observable"
 import type { Mock } from "vitest"
 
-import { createTRPCVueQuery } from "./client/create"
+import { decorateTRPCClient } from "./client/create"
 import type { TRPCVueQueryClient, TRPCVueQueryOptions } from "./types"
 
 /** A procedure implementation registered for a test client; it returns the client-side result. */
@@ -46,7 +48,8 @@ export type TestTRPCProcedures<
 }
 
 /** Configure a test client's cache, namespacing and input copying. */
-export interface TestTRPCClientOptions extends TRPCVueQueryOptions, TestClientOptions {}
+export interface TestTRPCClientOptions
+  extends Omit<TRPCVueQueryOptions, "queryClient">, TestClientOptions {}
 
 /** The isolated client, procedure registry and cleanup function created for a test suite. */
 export type TestTRPCClient<TRouter extends AnyTRPCRouter> = TestClient<
@@ -61,8 +64,9 @@ export type TestTRPCClient<TRouter extends AnyTRPCRouter> = TestClient<
  * The entrypoint has no Nuxt runtime dependency.
  * A shared setup file can therefore import it when Vitest hoists `mockNuxtImport()`.
  *
- * Without a `queryClient` the client owns one that never retries, so a failing procedure fails
- * the test instead of retrying until it times out.
+ * Without a `queryClient` the client owns one with query retries off by default, so a failing
+ * procedure fails the test instead of retrying until it times out.
+ * In Nuxt, pass `() => useTrpcQueryClient()` to test with the application's cache and its defaults.
  *
  * @param options - Cache key prefix, a QueryClient to use instead of the owned one and input copying.
  * @returns A decorated client, its typed registration tree, its cache and a reset function.
@@ -70,8 +74,8 @@ export type TestTRPCClient<TRouter extends AnyTRPCRouter> = TestClient<
 export function createTestTRPCClient<TRouter extends AnyTRPCRouter>(
   options: TestTRPCClientOptions = {},
 ): TestTRPCClient<TRouter> {
-  const { copyInput, ...clientOptions } = options
-  const registry = createTestRegistry("tRPC", { queryClient: clientOptions.queryClient, copyInput })
+  const { copyInput, queryClient, ...clientOptions } = options
+  const registry = createTestRegistry("tRPC", { copyInput })
   const link: TRPCLink<TRouter> =
     () =>
     ({ op }) =>
@@ -86,13 +90,10 @@ export function createTestTRPCClient<TRouter extends AnyTRPCRouter>(
           })
           .catch(error => observer.error(TRPCClientError.from<TRouter>(error)))
       })
-  return {
-    client: createTRPCVueQuery(createTRPCClient<TRouter>({ links: [link] }), {
-      ...clientOptions,
-      queryClient: registry.queryClient,
-    }),
-    procedures: registry.procedures as TestTRPCProcedures<TRouter>,
-    queryClient: registry.queryClient,
-    reset: registry.reset,
-  }
+  const { client, getQueryClient } = decorateTRPCClient(
+    createTRPCClient<TRouter>({ links: [link] }),
+    clientOptions,
+    queryClient ?? createTestQueryClient(),
+  )
+  return createTestClient(client, registry, getQueryClient)
 }

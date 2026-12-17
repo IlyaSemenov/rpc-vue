@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
+import { createGloballyHashedQueryClient } from "@rpc-vue/core/test-utils/query-client"
+import { hashKey } from "@tanstack/vue-query"
 import { TRPCClientError } from "@trpc/client"
 import { initTRPC } from "@trpc/server"
 import { reactive } from "vue"
@@ -75,5 +77,31 @@ describe("createTestTRPCClient()", () => {
         client.blog.posts.events.subscribe(undefined, { onData: resolve, onError: reject })
       }),
     ).rejects.toThrow("does not mock subscriptions")
+  })
+
+  test("registers prefixed key hashing on a cache passed as an instance when created", () => {
+    const queryClient = createGloballyHashedQueryClient()
+    const { client } = createTestTRPCClient<typeof router>({ prefix: "blog", queryClient })
+    const key = client.blog.posts.list.queryKey()
+
+    queryClient.setQueryData(key, [])
+
+    expect(queryClient.getQueryCache().find({ queryKey: key })?.queryHash).toBe(hashKey(key))
+  })
+
+  test("registers prefixed key hashing before a test seeds a cache passed as a function", async () => {
+    const queryClient = createGloballyHashedQueryClient()
+    const testClient = createTestTRPCClient<typeof router>({
+      prefix: "blog",
+      queryClient: () => queryClient,
+    })
+    const key = testClient.client.blog.posts.list.queryKey()
+
+    testClient.queryClient.setQueryData(key, [])
+    await testClient.client.blog.posts.invalidate()
+
+    expect(queryClient.getQueryCache().find({ queryKey: key })?.queryHash).toBe(hashKey(key))
+    expect(queryClient.getQueryData(key)).toEqual([])
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
   })
 })

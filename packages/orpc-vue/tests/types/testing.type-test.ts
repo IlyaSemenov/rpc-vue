@@ -6,6 +6,7 @@ import {
   type ORPCClientOptions,
   type ORPCError,
 } from "@orpc/client"
+import { QueryClient } from "@tanstack/vue-query"
 import { onDefinedError } from "orpc-vue"
 import { createTestORPCClient } from "orpc-vue/testing"
 
@@ -63,6 +64,13 @@ createTestORPCClient<DeclaredClient>({ interceptors: createAppPolicy(() => {}) }
 
 createTestORPCClient<AppClient>({ copyInput: false })
 createTestORPCClient<AppClient>({ copyInput: input => input })
+
+const queryClient = new QueryClient()
+createTestORPCClient<AppClient>({ queryClient })
+const lazyTestClient = createTestORPCClient<AppClient>({ queryClient: () => queryClient })
+lazyTestClient.queryClient satisfies QueryClient
+// @ts-expect-error The test client's cache cannot be replaced.
+lazyTestClient.queryClient = queryClient
 
 const { client, procedures } = createTestORPCClient<AppClient>({
   interceptors: [

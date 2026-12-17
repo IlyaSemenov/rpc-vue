@@ -8,6 +8,7 @@ import {
 import { type App, hasInjectionContext, inject } from "vue"
 
 import { registerQueryKeyHash } from "./query-hash"
+import type { QueryClientSource } from "./types"
 
 /**
  * Find the QueryClient installed by Vue Query, with or without an active injection context.
@@ -27,34 +28,46 @@ function injectQueryClient() {
   return inject<QueryClient | undefined>(VUE_QUERY_CLIENT, undefined)
 }
 
+/** A getter for a client's captured QueryClient. */
+export type CapturedQueryClient = (() => QueryClient) & {
+  /** Return the QueryClient if it is already captured, without capturing it. */
+  peek(): QueryClient | undefined
+}
+
 /**
  * Capture the QueryClient that a decorated client's composables and invalidation share.
- * Resolves the cache immediately when Vue injection is available, because mutation callbacks and
- * event handlers run outside setup; otherwise resolves it on the first composable call.
+ * An explicit cache is captured at once.
+ * A function is called on the first use of the cache, because it may read an application that does
+ * not exist yet.
+ * Without a source, the cache comes from Vue injection: at once when injection is available,
+ * because mutation callbacks and event handlers run outside setup, and otherwise on first use.
  * Registers the namespace's hashing on whichever cache is captured.
  *
- * @param queryClient - An explicit cache that takes precedence over Vue injection.
+ * @param source - An explicit cache, or a function called once to return it; either takes
+ *   precedence over Vue injection.
  * @param namespace - The client's key prefix, or undefined to keep the cache's hashing defaults.
  * @param queryKeyHashFn - Hashing for query keys inside the namespace.
  * @returns A getter that returns the same QueryClient on every call.
  */
 export function captureQueryClient(
-  queryClient: QueryClient | undefined,
+  source: QueryClientSource | undefined,
   namespace: QueryKey | undefined,
   queryKeyHashFn: QueryKeyHashFunction<QueryKey>,
-): () => QueryClient {
-  let captured = queryClient ?? resolveQueryClient()
+): CapturedQueryClient {
+  let captured = typeof source === "function" ? undefined : (source ?? resolveQueryClient())
   if (captured) registerHash(captured)
 
   function registerHash(cache: QueryClient) {
     if (namespace) registerQueryKeyHash(cache, namespace, queryKeyHashFn)
   }
 
-  return () => {
+  function getQueryClient() {
     if (!captured) {
-      captured = useQueryClient()
+      captured = typeof source === "function" ? source() : useQueryClient()
       registerHash(captured)
     }
     return captured
   }
+
+  return Object.assign(getQueryClient, { peek: () => captured })
 }

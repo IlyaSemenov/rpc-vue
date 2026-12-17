@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/vue-query"
 import { initTRPC } from "@trpc/server"
 import { createTestTRPCClient } from "trpc-vue/testing"
 import * as z from "zod"
@@ -18,6 +19,13 @@ const router = t.router({
 
 createTestTRPCClient<typeof router>({ copyInput: false })
 createTestTRPCClient<typeof router>({ copyInput: input => input })
+
+const queryClient = new QueryClient()
+createTestTRPCClient<typeof router>({ queryClient })
+const lazyTestClient = createTestTRPCClient<typeof router>({ queryClient: () => queryClient })
+lazyTestClient.queryClient satisfies QueryClient
+// @ts-expect-error The test client's cache cannot be replaced.
+lazyTestClient.queryClient = queryClient
 
 const { client, procedures } = createTestTRPCClient<typeof router>()
 

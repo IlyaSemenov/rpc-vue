@@ -95,6 +95,7 @@ Pass the serializer to [`createTestORPCClient()`](./testing#component-tests), so
 
 ```ts
 export const { client, procedures, reset } = createTestORPCClient<RouterClient<typeof router>>({
+  queryClient: () => useOrpcQueryClient(),
   serializer,
 })
 ```

@@ -22,6 +22,7 @@ Each procedure leaf in `procedures` has a `.handle()` method that registers a ty
 
 ```ts
 // test/nuxt/setup.ts
+import { useOrpcQueryClient } from "#imports"
 import { mockNuxtImport } from "@nuxt/test-utils/runtime"
 import type { RouterClient } from "@orpc/server"
 import { createTestORPCClient } from "orpc-vue/testing"
@@ -30,6 +31,7 @@ import type { router } from "~~/server/rpc/router"
 
 export const onUnexpectedError = vi.fn()
 export const { client, procedures, reset } = createTestORPCClient<RouterClient<typeof router>>({
+  queryClient: () => useOrpcQueryClient(),
   onUnexpectedError,
 })
 
@@ -43,8 +45,8 @@ afterEach(() => {
 ```
 
 `orpc-vue/testing` does not import `nuxt/app`, so the hoisted `mockNuxtImport()` factory can load it safely.
-The client owns a QueryClient that never retries, so a failing procedure fails the test instead of timing out, and `reset()` removes the registered handlers together with the cached responses.
-Reach that cache as `queryClient` to seed or inspect it, or pass your own to `createTestORPCClient()`; `reset()` clears that one as well.
+The test client uses your app's [QueryClient](#query-cache) and its retry options, and `reset()` removes the registered handlers together with the cached responses.
+
 Pass `interceptors` to run the same [client policy](./errors#application-wide-policy) in component tests:
 
 ```ts
@@ -52,6 +54,7 @@ import { type Client, createClientInterceptors } from "~/orpc"
 
 export const onAuthenticationRequired = vi.fn()
 export const { client, procedures, reset } = createTestORPCClient<Client>({
+  queryClient: () => useOrpcQueryClient(),
   interceptors: createClientInterceptors({ onAuthenticationRequired }),
   onUnexpectedError,
 })
@@ -124,6 +127,33 @@ procedures.blog.posts.update.handle((input, { errors }) => {
 These constructors know only the error types, not the messages declared in `.errors()`.
 Without `message`, they use oRPC's generic message for the code, such as `"Forbidden"` for `FORBIDDEN`.
 To test that a component displays the server's message, pass your own message and assert on it.
+
+### Query cache
+
+The test client reads and writes your app's QueryClient, so components get the same cache, [defaults and hook](./query-client) as in the app; for example, a component mounted again within `staleTime` reuses the cached response.
+The client calls the `queryClient` function when it first needs the cache, because the Nuxt app starts after the setup file runs.
+To seed or inspect the cache in a test, call `useOrpcQueryClient()`.
+
+Your app's retry options apply in tests as well.
+When the module creates the QueryClient, turn retries off in the test environment, so that a failing procedure fails the test instead of timing out:
+
+```ts
+// nuxt.config.ts
+export default defineNuxtConfig({
+  $test: {
+    orpc: {
+      queryClient: {
+        defaultOptions: { queries: { retry: false } },
+      },
+    },
+  },
+})
+```
+
+With `queryClient: false`, turn retries off where your app creates its QueryClient instead.
+
+Without `queryClient`, the test client creates its own QueryClient with Vue Query's defaults, except that query retries are off by default; reach it as `queryClient`.
+You can also pass a QueryClient instance.
 
 ## Outside Vue components
 

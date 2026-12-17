@@ -22,12 +22,15 @@ Each query and mutation leaf in `procedures` has a `.handle()` method that regis
 
 ```ts
 // test/nuxt/setup.ts
+import { useTrpcQueryClient } from "#imports"
 import { mockNuxtImport } from "@nuxt/test-utils/runtime"
 import { createTestTRPCClient } from "trpc-vue/testing"
 import { afterEach } from "vitest"
 import type { AppRouter } from "~~/server/trpc/router"
 
-export const { client, procedures, reset } = createTestTRPCClient<AppRouter>()
+export const { client, procedures, reset } = createTestTRPCClient<AppRouter>({
+  queryClient: () => useTrpcQueryClient(),
+})
 
 // Return the composable itself; Vitest hoists this factory before the setup file runs.
 mockNuxtImport("useTrpc", () => () => client)
@@ -36,8 +39,7 @@ afterEach(reset)
 ```
 
 `trpc-vue/testing` does not import `nuxt/app`, so the hoisted `mockNuxtImport()` factory can load it safely.
-The client owns a QueryClient that never retries, so a failing procedure fails the test instead of timing out, and `reset()` removes the registered handlers together with the cached responses.
-Reach that cache as `queryClient` to seed or inspect it, or pass your own to `createTestTRPCClient()`; `reset()` clears that one as well.
+The test client uses your app's [QueryClient](#query-cache) and its retry options, and `reset()` removes the registered handlers together with the cached responses.
 
 Register the required handlers before mounting; `mountSuspended()` waits for awaited queries before assertions:
 
@@ -80,6 +82,33 @@ The copy follows the rules of [query input copies](./queries#input-copies): clas
 To copy inputs differently, pass a `copyInput` function to the test client, or `copyInput: false` to turn this copying off.
 `.useQuery()` still passes the handler its own copy of the input.
 `.handle(handler, { copyInput })` replaces the client's choice for one procedure.
+
+### Query cache
+
+The test client reads and writes your app's QueryClient, so components get the same cache, [defaults and hook](./query-client) as in the app; for example, a component mounted again within `staleTime` reuses the cached response.
+The client calls the `queryClient` function when it first needs the cache, because the Nuxt app starts after the setup file runs.
+To seed or inspect the cache in a test, call `useTrpcQueryClient()`.
+
+Your app's retry options apply in tests as well.
+When the module creates the QueryClient, turn retries off in the test environment, so that a failing procedure fails the test instead of timing out:
+
+```ts
+// nuxt.config.ts
+export default defineNuxtConfig({
+  $test: {
+    trpc: {
+      queryClient: {
+        defaultOptions: { queries: { retry: false } },
+      },
+    },
+  },
+})
+```
+
+With `queryClient: false`, turn retries off where your app creates its QueryClient instead.
+
+Without `queryClient`, the test client creates its own QueryClient with Vue Query's defaults, except that query retries are off by default; reach it as `queryClient`.
+You can also pass a QueryClient instance.
 
 ## Outside Vue components
 

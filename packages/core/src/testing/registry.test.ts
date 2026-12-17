@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test"
 
-import { QueryClient } from "@tanstack/vue-query"
+import { hashKey, QueryClient } from "@tanstack/vue-query"
 import { isProxy, reactive } from "vue"
 
-import { createTestRegistry } from "./registry"
+import { captureQueryClient } from "../vue-query/query-client"
+
+import { createTestClient, createTestQueryClient, createTestRegistry } from "./registry"
 
 type Procedures = {
   blog: {
@@ -20,9 +22,8 @@ type Procedures = {
 
 type Mock = { mock: { calls: unknown[][] } }
 
-function setup(queryClient?: QueryClient, copyInput?: ((input: unknown) => unknown) | false) {
+function setup(copyInput?: ((input: unknown) => unknown) | false) {
   const registry = createTestRegistry("RPC", {
-    queryClient,
     copyInput,
     createHandlerOptions: () => ({ tag: "options" }),
   })
@@ -66,27 +67,6 @@ describe("test registry", () => {
     expect(first.mock.calls).toHaveLength(0)
   })
 
-  test("the owned cache reports a failing procedure instead of retrying it", () => {
-    expect(setup().queryClient.getDefaultOptions().queries?.retry).toBe(false)
-  })
-
-  test("reset clears registrations and the cache without touching another registry", () => {
-    const queryClient = new QueryClient()
-    const own = setup(queryClient)
-    const other = setup()
-    own.procedures.blog.posts.list.handle(() => "own")
-    other.procedures.blog.posts.list.handle(() => "other")
-    queryClient.setQueryData(["cached"], "value")
-    other.queryClient.setQueryData(["cached"], "value")
-
-    own.reset()
-
-    expect(() => own.call("blog.posts.list", undefined)).toThrow("blog.posts.list")
-    expect(queryClient.getQueryData(["cached"])).toBeUndefined()
-    expect(other.call("blog.posts.list", undefined)).toBe("other")
-    expect(other.queryClient.getQueryData<string>(["cached"])).toBe("value")
-  })
-
   describe("copyInput", () => {
     test("passes the handler and its mock one deep copy of the delivered input", async () => {
       const { procedures, call } = setup()
@@ -112,7 +92,7 @@ describe("test registry", () => {
     })
 
     test("a client's copyInput replaces the default copy", async () => {
-      const { procedures, call } = setup(undefined, input => ({ copied: input }))
+      const { procedures, call } = setup(input => ({ copied: input }))
       const list = procedures.blog.posts.list.handle(input => input) as Mock
       const fields = reactive({ title: "Post" })
 
@@ -123,7 +103,7 @@ describe("test registry", () => {
     })
 
     test("a client's `copyInput: false` passes the input itself", async () => {
-      const { procedures, call } = setup(undefined, false)
+      const { procedures, call } = setup(false)
       const list = procedures.blog.posts.list.handle(input => input) as Mock
       const fields = reactive({ title: "Post" })
 
@@ -133,7 +113,7 @@ describe("test registry", () => {
     })
 
     test("a registration's copyInput replaces the client's", async () => {
-      const { procedures, call } = setup(undefined, input => ({ copied: input }))
+      const { procedures, call } = setup(input => ({ copied: input }))
       const list = procedures.blog.posts.list.handle(input => input, {
         copyInput: input => input,
       }) as Mock
@@ -147,7 +127,7 @@ describe("test registry", () => {
     })
 
     test("a registration's `copyInput: false` turns off the client's copyInput", async () => {
-      const { procedures, call } = setup(undefined, input => ({ copied: input }))
+      const { procedures, call } = setup(input => ({ copied: input }))
       const list = procedures.blog.posts.list.handle(input => input, {
         copyInput: false,
       }) as Mock
@@ -157,5 +137,75 @@ describe("test registry", () => {
 
       expect(list.mock.calls[0]?.[0]).toBe(fields)
     })
+  })
+})
+
+test("the owned cache reports a failing procedure instead of retrying it", () => {
+  expect(createTestQueryClient().getDefaultOptions().queries?.retry).toBe(false)
+})
+
+describe("createTestClient", () => {
+  test("resolves the cache lazily on first access", () => {
+    const queryClient = new QueryClient()
+    let calls = 0
+    const testClient = createTestClient(
+      "client",
+      createTestRegistry("RPC"),
+      captureQueryClient(
+        () => {
+          calls++
+          return queryClient
+        },
+        undefined,
+        hashKey,
+      ),
+    )
+    expect(calls).toBe(0)
+    expect(testClient.queryClient).toBe(queryClient)
+    expect(calls).toBe(1)
+  })
+
+  test("reset clears registrations and the cache without touching another registry", () => {
+    const queryClient = new QueryClient()
+    const own = setup()
+    const other = setup()
+    const testClient = createTestClient(
+      "client",
+      own,
+      captureQueryClient(queryClient, undefined, hashKey),
+    )
+    own.procedures.blog.posts.list.handle(() => "own")
+    other.procedures.blog.posts.list.handle(() => "other")
+    queryClient.setQueryData(["cached"], "value")
+
+    testClient.reset()
+
+    expect(() => own.call("blog.posts.list", undefined)).toThrow("blog.posts.list")
+    expect(queryClient.getQueryData(["cached"])).toBeUndefined()
+    expect(other.call("blog.posts.list", undefined)).toBe("other")
+  })
+
+  test("reset removes handlers without calling a cache function the client has not used", () => {
+    const queryClient = new QueryClient()
+    let calls = 0
+    const getQueryClient = captureQueryClient(
+      () => {
+        calls++
+        return queryClient
+      },
+      undefined,
+      hashKey,
+    )
+    const registry = setup()
+    const testClient = createTestClient("client", registry, getQueryClient)
+    registry.procedures.blog.posts.list.handle(() => "registered")
+
+    testClient.reset()
+    expect(() => registry.call("blog.posts.list", undefined)).toThrow("blog.posts.list")
+    expect(calls).toBe(0)
+
+    getQueryClient().setQueryData(["cached"], "value")
+    testClient.reset()
+    expect(queryClient.getQueryData(["cached"])).toBeUndefined()
   })
 })

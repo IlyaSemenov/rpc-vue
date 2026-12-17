@@ -1,6 +1,9 @@
 import type { QueryClient } from "@tanstack/vue-query"
 import type { Ref } from "vue"
 
+/** A QueryClient, or a function that returns it when the QueryClient is first needed. */
+export type QueryClientSource = QueryClient | (() => QueryClient)
+
 /** Configure cache ownership and key namespacing when wrapping an application-owned client. */
 export interface ClientOptions {
   /**
