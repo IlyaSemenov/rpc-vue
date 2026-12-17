@@ -1,5 +1,15 @@
 # trpc-vue
 
+## 0.6.0
+
+### Minor Changes
+
+- f68192e: Test clients can resolve their QueryClient on first use, so Nuxt component tests can share the application's cache and query defaults.
+
+### Patch Changes
+
+- 936346c: When an active query is invalidated during its initial load, any refetch starts after the initial request succeeds; inactive queries remain stale when their pending request succeeds.
+
 ## 0.5.0
 
 ### Minor Changes
