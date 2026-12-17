@@ -66,7 +66,11 @@ export interface ORPCVueQueryOptions extends ClientOptions {
  * Procedures whose output includes an async iterable retain only the upstream utilities and `invalidate()`.
  */
 export type ORPCVueQueryClient<TClient extends AnyNestedClient> = RouterUtils<TClient> & {
-  /** Invalidate all inputs of this procedure, or every query under this router branch. */
+  /**
+   * Invalidate all inputs of this procedure, or every query under this router branch,
+   * and refetch the active ones.
+   * For an active query still loading its first result, any refetch starts after the initial request succeeds.
+   */
   invalidate: () => Promise<void>
 } & (TClient extends Client<infer TClientContext, infer TInput, infer TOutput, infer TError>
     ? Extract<TOutput, AsyncIterable<unknown>> extends never

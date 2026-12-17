@@ -329,6 +329,15 @@ describe("query composable", () => {
     expect(query.error.value?.message).toBe("Missing item")
   })
 
+  test("invalidate() during the initial fetch keeps its error for await", async () => {
+    const { scope, useItem } = setup()
+    const query = scope.run(() => useItem({ id: -1 }))!
+    const invalidation = query.invalidate()
+    await expect(Promise.resolve(query)).rejects.toThrow("Missing item")
+    await invalidation
+    expect(query.error.value?.message).toBe("Missing item")
+  })
+
   test("rejectOnError false resolves with the initial error state", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false, throwOnError: true } },

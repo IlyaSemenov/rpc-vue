@@ -48,7 +48,10 @@ export type TRPCMutationOptions<
 interface PathUtils {
   /** Match this namespace and path, across all inputs and query kinds. */
   pathKey(): QueryKey
-  /** Invalidate all queries under this namespace and path. */
+  /**
+   * Invalidate all queries under this namespace and path and refetch the active ones.
+   * For an active query still loading its first result, any refetch starts after the initial request succeeds.
+   */
   invalidate(): Promise<void>
 }
 interface QueryProcedure<TInput, TOutput, TError>

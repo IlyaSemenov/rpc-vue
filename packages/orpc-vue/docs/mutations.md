@@ -42,3 +42,10 @@ await query.invalidate()
 Invalidation marks matching queries as stale and refetches active ones.
 Inactive queries can refresh when used again.
 Create the decorated client inside your app plugin so callbacks use that app's QueryClient.
+
+A request in progress during invalidation may have read the server before your change:
+
+- An active query with cached data discards the pending result and fetches again.
+- For an active query still loading its first result, any refetch starts after the initial request succeeds.
+  Awaiting the query does not wait for that refetch.
+- An inactive query stays stale after that request.

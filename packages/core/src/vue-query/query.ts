@@ -29,6 +29,7 @@ import {
 } from "vue"
 
 import { cloneQueryInput } from "./input"
+import { invalidateQueries } from "./invalidate"
 import type { ResolveOptions } from "./types"
 
 /**
@@ -59,7 +60,10 @@ export type QueryResult<
    * Awaiting the query does not guarantee data; `default` provides a value while there is none.
    */
   data: WritableComputedRef<QueryDataValue<TOutput, TDefault, TClone>, TOutput>
-  /** Invalidate this query's current input and refetch active observers. */
+  /**
+   * Invalidate this query's current input and refetch it if it is active.
+   * If the initial request is still in progress, any refetch starts after it succeeds.
+   */
   invalidate: () => Promise<void>
 }
 
@@ -74,7 +78,10 @@ export type SelectedQueryResult<TSelected, TError, TDefault = undefined> = Omit<
    * but a successful `select` result is returned as is, even when it is `undefined`.
    */
   data: ComputedRef<DeepReadonly<TSelected | TDefault>>
-  /** Invalidate the underlying query for the current input and refetch active observers. */
+  /**
+   * Invalidate the underlying query for the current input and refetch it if it is active.
+   * If the initial request is still in progress, any refetch starts after it succeeds.
+   */
   invalidate: () => Promise<void>
 }
 
@@ -326,10 +333,7 @@ export function useReactiveQuery(
     ...query,
     data,
     invalidate: () =>
-      queryClient.invalidateQueries({
-        queryKey: queryOptions.value.queryKey,
-        exact: true,
-      }),
+      invalidateQueries(queryClient, { queryKey: queryOptions.value.queryKey, exact: true }),
   }
 
   // Disabled, client-only and offline-paused queries must not block setup or SSR.

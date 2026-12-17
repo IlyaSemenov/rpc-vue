@@ -3,6 +3,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test"
 import { type Client, createORPCClient, type ORPCClientOptions, ORPCError } from "@orpc/client"
 import { createRouterClient, os, type RouterClient } from "@orpc/server"
 import { createTanstackQueryUtils } from "@orpc/tanstack-query"
+import { defineInvalidationTests } from "@rpc-vue/core/test-utils/invalidation-tests"
 import { QueryClient } from "@tanstack/vue-query"
 import { createORPCVueQuery, onDefinedError } from "orpc-vue"
 import { type EffectScope, effectScope, ref } from "vue"
@@ -218,6 +219,22 @@ describe("query and mutation client", () => {
     expect(signal?.aborted).toBe(false)
     otherScope.stop()
     expect(signal?.aborted).toBe(true)
+  })
+})
+
+describe("invalidation during the first fetch", () => {
+  defineInvalidationTests(revision => {
+    const { queryClient, scope } = setup()
+    const orpc = createORPCVueQuery(
+      createRouterClient({ stats: { revision: os.handler(() => revision.read()) } }),
+      { queryClient },
+    )
+    return {
+      query: scope.run(() => orpc.stats.revision.useQuery())!,
+      procedure: orpc.stats.revision,
+      branch: orpc.stats,
+      client: orpc,
+    }
   })
 })
 

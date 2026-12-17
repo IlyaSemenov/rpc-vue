@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
+import {
+  defineInvalidationTests,
+  type HeldRevision,
+} from "@rpc-vue/core/test-utils/invalidation-tests"
 import { dehydrate, hydrate, QueryClient, useInfiniteQuery } from "@tanstack/vue-query"
 import { createTRPCClient, getUntypedClient, type TRPCLink, unstable_localLink } from "@trpc/client"
 import { initTRPC } from "@trpc/server"
@@ -184,5 +188,30 @@ describe("query and mutation client", () => {
     expect(trpc.blog.pages.queryKey({ group: "news" })).not.toEqual(
       trpc.blog.pages.infiniteQueryKey({ group: "news" }),
     )
+  })
+})
+
+describe("invalidation during the first fetch", () => {
+  const t = initTRPC.context<{ revision: HeldRevision }>().create()
+  const revisionRouter = t.router({
+    stats: t.router({ revision: t.procedure.query(({ ctx }) => ctx.revision.read()) }),
+  })
+
+  defineInvalidationTests(revision => {
+    const { queryClient, scope } = setup()
+    const trpc = createTRPCVueQuery(
+      createTRPCClient<typeof revisionRouter>({
+        links: [
+          unstable_localLink({ router: revisionRouter, createContext: async () => ({ revision }) }),
+        ],
+      }),
+      { queryClient },
+    )
+    return {
+      query: scope.run(() => trpc.stats.revision.useQuery())!,
+      procedure: trpc.stats.revision,
+      branch: trpc.stats,
+      client: trpc,
+    }
   })
 })

@@ -1,5 +1,6 @@
 import type { AnyNestedClient } from "@orpc/client"
 import { createTanstackQueryUtils } from "@orpc/tanstack-query"
+import { invalidateQueries } from "@rpc-vue/core/vue-query/invalidate"
 import { useReactiveMutation } from "@rpc-vue/core/vue-query/mutation"
 import { useReactiveQuery } from "@rpc-vue/core/vue-query/query"
 import { captureQueryClient } from "@rpc-vue/core/vue-query/query-client"
@@ -98,7 +99,7 @@ export function createORPCVueQuery<TClient extends AnyNestedClient>(
         call(input, callOptions, "callCatching", promise => catchDefinedErrors(promise, handlers)),
       callResult: (input: unknown, codes: readonly string[], callOptions: unknown) =>
         call(input, callOptions, "callResult", promise => toDefinedErrorResult(promise, codes)),
-      invalidate: () => getQueryClient().invalidateQueries({ queryKey: procedure.key() }),
+      invalidate: () => invalidateQueries(getQueryClient(), { queryKey: procedure.key() }),
     }
   }
 

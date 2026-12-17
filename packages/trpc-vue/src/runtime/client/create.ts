@@ -1,3 +1,4 @@
+import { invalidateQueries } from "@rpc-vue/core/vue-query/invalidate"
 import { useReactiveMutation } from "@rpc-vue/core/vue-query/mutation"
 import { useReactiveQuery } from "@rpc-vue/core/vue-query/query"
 import { captureQueryClient } from "@rpc-vue/core/vue-query/query-client"
@@ -44,7 +45,7 @@ export function createTRPCVueQuery<TRouter extends AnyTRPCRouter>(
         }),
       useMutation: (settings: unknown) =>
         useReactiveMutation(utils.mutationOptions, settings, getQueryClient()),
-      invalidate: () => getQueryClient().invalidateQueries({ queryKey: utils.pathKey() }),
+      invalidate: () => invalidateQueries(getQueryClient(), { queryKey: utils.pathKey() }),
       query: raw.query.bind(raw, name),
       mutate: raw.mutation.bind(raw, name),
       subscribe: raw.subscription.bind(raw, name),
