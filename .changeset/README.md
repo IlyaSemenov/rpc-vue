@@ -10,5 +10,6 @@ https://github.com/changesets/changesets
 Run `bun run release` from the repository root on the base branch configured in `.changeset/config.json`, with committed changes pushed to GitHub.
 The command versions pending changesets, asks for confirmation, pushes the release commit, and starts `.github/workflows/publish.yml` after CI passes.
 The workflow publishes to npm with provenance, pushes tags, and creates GitHub Releases.
+Then `.github/workflows/docs.yml` [publishes the documentation site](../CONTRIBUTING.md#publishing-the-documentation-site).
 
 Before releasing, configure an npm trusted publisher for `.github/workflows/publish.yml` and its `npm` environment for each published package.

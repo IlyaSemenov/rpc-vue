@@ -33,5 +33,14 @@ The app uses the built package, so rebuild after changing its source.
 
 ## Documentation
 
-Each adapter's documentation is a VitePress site in its `docs/` directory; run `bun run docs:dev` from the adapter's directory to preview it.
+Each adapter's documentation is a VitePress site in its `docs/` directory; run `bun run docs:dev` from the adapter's directory to preview it with unreleased changes.
 `bun run docs:build` builds both sites and the root page into the GitHub Pages site in `docs/.vitepress/dist`, and `bun run docs:preview` serves it.
+
+### Publishing the documentation site
+
+The documentation site describes the last release: `.github/workflows/docs.yml` publishes it from the commit of the last release tag after each successful run of `.github/workflows/publish.yml`.
+
+- To publish a documentation fix between releases, push it to `main`, then run `git fetch` and check the output of `git diff $(git describe --tags --abbrev=0 origin/main) <commit> -- docs 'packages/*/docs/**'` for documentation of unreleased changes.
+  If there is any, apply the fix on top of the release tag in a separate branch, push the branch, and use its commit instead.
+  Then run `gh workflow run docs.yml -f commit=<commit>`.
+- To return the site to the last release, run `gh workflow run docs.yml`.
